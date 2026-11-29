@@ -18928,7 +18928,7 @@ function gatheringTeesByPlayer(gid) {
   if (set && Array.isArray(set.groups)) set.groups.forEach(g => (g.members || []).forEach(n => { const k = String(n).trim().toLowerCase(), t = (set.tees && set.tees[k]) || set.tee_default || ''; if (t) out.set(k, t); }));
   // v4.111.2: a player the host placed in a flight by hand at Close & Calculate is stored as '@<flight id>' and wins over any tee (the engine's flightOfPlayer reads it).
   const ov = gcFlightAssignFor(gid);
-  if (ov) Object.keys(ov).forEach(k => out.set(k, '@' + ov[k]));
+  if (ov) Object.keys(ov).forEach(k => out.set(k, String(ov[k]).indexOf('t:') === 0 ? String(ov[k]).slice(2) : '@' + ov[k]));
   return out.size ? out : null;
 }
 // Flights the host placed players in by hand: { gid: { 'name lowercased': 'flightId' } }, kept on this phone. Used when the Groups carry no tee for someone (e.g. the Groups were rebuilt) so a flight comes up empty.
@@ -18942,6 +18942,33 @@ function gcFlightAssignSave() { try { localStorage.setItem('bf_gc_flight_assign'
 function gcAssignFlight(gid, flightId, names) {
   const all = gcFlightAssignAll(), m = all[gid] || (all[gid] = {});
   (names || []).forEach(n => String(n).split(' & ').forEach(part => { const k = part.trim().toLowerCase(); if (k) m[k] = String(flightId).trim().toLowerCase(); }));
+  gcFlightAssignSave();
+  openGatheringCloseSheet(gid);
+}
+// Paste "Name - Tee" lines (dash, en dash, colon or tab). Names match the Overall board: exact, else a unique first-name, last-name or initial match. Stored as tee names, so the engine's own tee-to-flight rule decides the flight.
+function gcParseTeeList(text, names) {
+  const out = {}, bad = [], low = names.map(n => n.toLowerCase());
+  String(text || '').split(/\r?\n/).forEach(line => {
+    const m = line.match(/^\s*(.+?)\s*(?:[\u2013\u2014\-:\t])\s*([^\u2013\u2014\-:\t]+?)\s*$/); if (!m) { if (line.trim()) bad.push(line.trim()); return; }
+    const q = m[1].trim().toLowerCase(), tee = m[2].trim(); if (!tee || tee === '?') return;
+    let hit = low.indexOf(q);
+    if (hit < 0) { const c = low.map((n, i) => ({ n, i })).filter(x => x.n.split(/\s+/).indexOf(q) >= 0 || x.n.indexOf(q) === 0); if (c.length === 1) hit = c[0].i; }
+    if (hit < 0) bad.push(m[1].trim()); else out[low[hit]] = 't:' + tee.toLowerCase();
+  });
+  return { map: out, bad };
+}
+function gcApplyTeePaste() {
+  const t = document.getElementById('gcfm-names'), ta = document.getElementById('gcfm-paste'); if (!t || !ta) return;
+  const gid = Number(t.dataset.gid), names = JSON.parse(t.dataset.names), r = gcParseTeeList(ta.value, names);
+  if (r.bad.length) { showToast('Could not match: ' + r.bad.slice(0, 4).join(', '), true); return; }
+  if (!Object.keys(r.map).length) { showToast('Nothing to apply', true); return; }
+  const all = gcFlightAssignAll(); all[gid] = Object.assign(all[gid] || {}, r.map); gcFlightAssignSave();
+  openGatheringCloseSheet(gid);
+}
+function gcApplyFlightMatrix() {
+  const t = document.getElementById('gcfm-tbl'); if (!t) return;
+  const gid = Number(t.dataset.gid), all = gcFlightAssignAll(), m = all[gid] || (all[gid] = {});
+  t.querySelectorAll('input[type=radio]:checked').forEach(r => { const k = r.name.slice(5).trim().toLowerCase(); if (r.value) m[k] = String(r.value).trim().toLowerCase(); else delete m[k]; });
   gcFlightAssignSave();
   openGatheringCloseSheet(gid);
 }
@@ -23141,6 +23168,22 @@ function pzResultsHtml(f, label, line, money, esc, closeGid) {
       h += `<div style="background:rgba(212,160,23,0.12);border:1px solid rgba(212,160,23,0.4);border-radius:10px;padding:8px 12px;font-size:0.78rem;margin-top:8px"><b>Put them in a flight</b>
         <div style="padding:4px 0">${fl.map(sc => btn(sc, f.unflighted, `All ${f.unflighted.length} &rarr; ${esc(sc.name)}`)).join('')}</div>
         <details><summary style="cursor:pointer;color:var(--text-muted)">Or one at a time</summary>${f.unflighted.map(n => `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:3px 0"><b>${esc(n)}</b><span>${fl.map(sc => btn(sc, [n], esc(sc.name))).join('')}</span></div>`).join('')}</details></div>`;
+    }
+  }
+  // v4.111.3: a players x flights matrix. Rows are everyone on the Overall board; tap a flight per player, then Apply. Players left on "Tee" keep whatever their tee says.
+  if (closeGid != null) {
+    const flc = (f.scopes || []).filter(sc => sc.id !== 'overall'), ov = gcFlightAssignFor(closeGid) || {};
+    const ovr = (f.scopes || []).find(sc => sc.id === 'overall');
+    const names = [];
+    ((ovr && ovr.standings) || []).forEach(r => String(r.player).split(' & ').forEach(n => { n = n.trim(); if (n && names.indexOf(n) < 0) names.push(n); }));
+    (f.unflighted || []).forEach(r => String(r).split(' & ').forEach(n => { n = n.trim(); if (n && names.indexOf(n) < 0) names.push(n); }));
+    if (flc.length && names.length) {
+      const cell = (n, val, txt, on) => `<td style="text-align:center;padding:3px 6px"><label style="cursor:pointer"><input type="radio" name="gcfm-${esc(n)}" value="${esc(val)}" ${on ? 'checked' : ''}> <span style="font-size:0.7rem">${txt}</span></label></td>`;
+      h += `<details style="margin-top:8px"><summary style="cursor:pointer;font-size:0.8rem;font-weight:700">Paste tees for everyone</summary><div id="gcfm-names" data-gid="${Number(closeGid)}" data-names="${esc(JSON.stringify(names))}"><div style="font-size:0.74rem;color:var(--text-muted);margin:4px 0">One per line: Name &ndash; Tee (Green, Combo, Gold...). Overwrites tees for the players listed.</div><textarea id="gcfm-paste" rows="8" style="width:100%;box-sizing:border-box;font-size:0.8rem" placeholder="AJ Isidoro - Green"></textarea><button type="button" class="btn btn-primary btn-sm" style="margin-top:6px" onclick="gcApplyTeePaste()">Apply tees and recalculate</button></div></details>
+      <details style="margin-top:8px"><summary style="cursor:pointer;font-size:0.8rem;font-weight:700">Flight matrix: ${names.length} players</summary>
+        <div style="overflow-x:auto"><table id="gcfm-tbl" data-gid="${Number(closeGid)}" style="border-collapse:collapse;font-size:0.78rem;width:100%"><tr style="color:var(--text-muted)"><th style="text-align:left;padding:3px 6px">Player</th><th>Tee</th>${flc.map(sc => `<th>${esc(sc.name)}</th>`).join('')}</tr>
+        ${names.map(n => { const cur = ov[n.toLowerCase()] || ''; return `<tr style="border-top:1px solid rgba(0,0,0,0.06)"><td style="padding:3px 6px"><b>${esc(n)}</b></td>${cell(n, '', '&nbsp;', !cur)}${flc.map(sc => cell(n, sc.id, '&nbsp;', cur === String(sc.id).toLowerCase())).join('')}</tr>`; }).join('')}</table></div>
+        <button type="button" class="btn btn-primary btn-sm" style="margin-top:6px" onclick="gcApplyFlightMatrix()">Apply and recalculate</button></details>`;
     }
   }
   if (closeGid != null && gcFlightAssignFor(closeGid)) h += `<div style="font-size:0.74rem;color:var(--text-muted);margin-top:6px">Some players were placed in a flight by hand. <a href="#" onclick="gcClearFlightAssign(${Number(closeGid)});return false" style="color:inherit">Clear those placements</a></div>`;

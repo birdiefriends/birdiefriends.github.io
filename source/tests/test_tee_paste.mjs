@@ -1,0 +1,12 @@
+import fs from 'fs'; import vm from 'vm';
+let pass = 0, fail = 0; const ok = (c, m) => { c ? pass++ : fail++; if (!c) console.log('FAIL', m); };
+const src = fs.readFileSync(new URL('../portal.html', import.meta.url), 'utf8');
+const a = src.indexOf('function gcParseTeeList'), b = src.indexOf('function gcApplyTeePaste');
+const ctx = {}; vm.createContext(ctx); vm.runInContext(src.slice(a, b), ctx);
+const names = ['AJ Isidoro', 'Gerald Kresge', 'Cooper Kresge', 'Rich Potts', 'Rich Penberg', 'Rich Penberg Jr'.slice(0, 12)];
+let r = ctx.gcParseTeeList('AJ Isidoro – Green\nGerald Kresge - Combo\nCooper Kresge: Gold\nRich Potts – Combo\nRich Penberg – ?', names);
+ok(r.map['aj isidoro'] === 't:green' && r.map['gerald kresge'] === 't:combo' && r.map['cooper kresge'] === 't:gold', 'dash types parse');
+ok(!r.map['rich penberg'] && r.bad.length === 0, 'a ? is skipped');
+r = ctx.gcParseTeeList('Kresge - Combo\nAJ - Green', names);
+ok(r.bad.join() === 'Kresge' && r.map['aj isidoro'] === 't:green', 'ambiguous surname is reported, unique first name matches');
+console.log(`${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
