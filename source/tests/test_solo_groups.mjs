@@ -17,4 +17,5 @@ ok(/Date\.now\(\) - Number\(o\.t\) < 12 \* 3600e3/.test(src) && /JSON\.stringify
 ok(src.includes("const first = n => String(n).trim().replace(/\\s+/g, ' '), firstOnly"), 'the Live panel shows a solo player\'s full name (pairs stay first names)');
 ok(src.includes("(r.members.length === 1 ? r.members[0] : r.label)") && !/font-size:0\.88rem;font-weight:700;margin-top:2px;[^"]*white-space:nowrap/.test(src), 'leaderboard leader chips show the full name and wrap instead of cutting it off');
 ok((src.match(/\(pr\.length === 1 \? first\(pr\[0\]\) : pr\.map\(firstOnly\)\.join\(' & '\)\)/g) || []).length === 2, 'the score-row label and who-line show a one-player team by full name');
+ok(src.includes("const teeTag = m => { const t = (set.tees && set.tees[lc(m)]) || set.tee_default || '';") && (src.match(/\+ teeTag\(/g) || []).length >= 2, 'the published Groups sheet shows each player\'s tee box (solos and team members)');
 console.log(`solo_groups: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

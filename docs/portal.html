@@ -7111,13 +7111,15 @@ function openGatheringGroupsSheet(gatheringId) {
   // Team names are looked up now, so a rename shows up without re-publishing.
   const N = teamSizeOf(g), st = N ? teamsState(gatheringRegData.filter(r => r.gatheringId === gatheringId), N) : null;
   const teamOf = new Map(); if (st) st.pairs.forEach((pr, ti) => pr.forEach(n => teamOf.set(lc(n), ti)));
+  // Each player's tee box rides on the published set (set.tees, with set.tee_default for anyone not listed).
+  const teeTag = m => { const t = (set.tees && set.tees[lc(m)]) || set.tee_default || ''; return t ? ` <span style="font-size:0.78rem;color:var(--text-muted);white-space:nowrap">· ${GRP_ESC(t)}</span>` : ''; };
   const membersHtml = gr => {
     const seen = new Set(), parts = [];
     (gr.members || []).forEach(m => {
-      const ti = teamOf.get(lc(m)); const nm = lc(m) === me ? `<b>${GRP_ESC(m)}</b>` : GRP_ESC(m);
+      const ti = teamOf.get(lc(m)); const nm = (lc(m) === me ? `<b>${GRP_ESC(m)}</b>` : GRP_ESC(m)) + teeTag(m);
       if (ti === undefined) { parts.push(`<div>${nm}</div>`); return; }
       if (seen.has(ti)) return; seen.add(ti);
-      const mates = (gr.members || []).filter(x => teamOf.get(lc(x)) === ti).map(x => lc(x) === me ? `<b>${GRP_ESC(x)}</b>` : GRP_ESC(x)).join(' &amp; ');
+      const mates = (gr.members || []).filter(x => teamOf.get(lc(x)) === ti).map(x => (lc(x) === me ? `<b>${GRP_ESC(x)}</b>` : GRP_ESC(x)) + teeTag(x)).join(' &amp; ');
       parts.push(`<div>${st.names[ti] ? `<b>${GRP_ESC(st.names[ti])}</b> <span style="color:var(--text-muted)">· ${mates}</span>` : mates}</div>`);
     });
     return parts.join('');
