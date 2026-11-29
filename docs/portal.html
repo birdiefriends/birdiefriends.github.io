@@ -3709,7 +3709,7 @@ body {
   </div>
 </div>
 <div class="bf-toast" id="bf-toast"></div>
-<script src="bf_engine.js?v=1.67.1"></script><!-- Dev-88 shared game engine; bump ?v= with BFEngine.ENGINE_VERSION -->
+<script src="bf_engine.js?v=1.67.2"></script><!-- Dev-88 shared game engine; bump ?v= with BFEngine.ENGINE_VERSION -->
 <script>
 // ══════════════════════════════════════════
 // CONFIG
@@ -18924,11 +18924,28 @@ function payoutExtra(config) {
 // The tee box each player was given in the published Groups (their own, else the everyone-default): { 'name lowercased': 'Blue' }. Flights read this. null = no tees set.
 function gatheringTeesByPlayer(gid) {
   const set = gid != null && typeof _groupSets !== 'undefined' && _groupSets[gid] ? _groupSets[gid].published : null;
-  if (!set || !Array.isArray(set.groups)) return null;
   const out = new Map();
-  set.groups.forEach(g => (g.members || []).forEach(n => { const k = String(n).trim().toLowerCase(), t = (set.tees && set.tees[k]) || set.tee_default || ''; if (t) out.set(k, t); }));
+  if (set && Array.isArray(set.groups)) set.groups.forEach(g => (g.members || []).forEach(n => { const k = String(n).trim().toLowerCase(), t = (set.tees && set.tees[k]) || set.tee_default || ''; if (t) out.set(k, t); }));
+  // v4.111.2: a player the host placed in a flight by hand at Close & Calculate is stored as '@<flight id>' and wins over any tee (the engine's flightOfPlayer reads it).
+  const ov = gcFlightAssignFor(gid);
+  if (ov) Object.keys(ov).forEach(k => out.set(k, '@' + ov[k]));
   return out.size ? out : null;
 }
+// Flights the host placed players in by hand: { gid: { 'name lowercased': 'flightId' } }, kept on this phone. Used when the Groups carry no tee for someone (e.g. the Groups were rebuilt) so a flight comes up empty.
+let _gcFlightAssign = null;
+function gcFlightAssignAll() {
+  if (!_gcFlightAssign) { try { _gcFlightAssign = JSON.parse(localStorage.getItem('bf_gc_flight_assign') || '{}') || {}; } catch (e) { _gcFlightAssign = {}; } }
+  return _gcFlightAssign;
+}
+function gcFlightAssignFor(gid) { const m = gid != null ? gcFlightAssignAll()[gid] : null; return m && Object.keys(m).length ? m : null; }
+function gcFlightAssignSave() { try { localStorage.setItem('bf_gc_flight_assign', JSON.stringify(gcFlightAssignAll())); } catch (e) { /* in-memory only */ } }
+function gcAssignFlight(gid, flightId, names) {
+  const all = gcFlightAssignAll(), m = all[gid] || (all[gid] = {});
+  (names || []).forEach(n => String(n).split(' & ').forEach(part => { const k = part.trim().toLowerCase(); if (k) m[k] = String(flightId).trim().toLowerCase(); }));
+  gcFlightAssignSave();
+  openGatheringCloseSheet(gid);
+}
+function gcClearFlightAssign(gid) { delete gcFlightAssignAll()[gid]; gcFlightAssignSave(); openGatheringCloseSheet(gid); }
 // Where each player starts, when the host published SHOTGUN Groups: { 'name lowercased': hole }. Turkeys count holes in the order a group plays them,
 // so a run can wrap 18 to 1. null = everyone starts on 1 (tee times, no Groups published).
 function gatheringStartHoles(gid) {
@@ -19118,7 +19135,7 @@ function fbResOpen(btn) {
 }
 function fbResStep(j) { const a = fbResOpen._all; if (a && a[j]) fbResOpen(a[j]); }
 function fbResClose() { const ov = document.getElementById('fbres-sheet'); if (ov) ov.remove(); }
-function renderGatheringPayoutHtml(s, fbCfg) {
+function renderGatheringPayoutHtml(s, fbCfg, closeGid) {
   if (!s) return '';
   const esc = v => escapeHtml(String(v ?? ''));
   const money = v => '$' + (Number(v) || 0).toFixed(Number.isInteger(Number(v)) ? 0 : 2);
@@ -19455,7 +19472,7 @@ function renderGatheringPayoutHtml(s, fbCfg) {
     panels.push({ key: gid, tab, html: h });
   });
   // ── Low Score: lowest individual total in each scoring period; a tie is a push (no blood) ──
-  if (s.podium) panels.push({ key: 'pz', tab: '🏆 Prizes', html: pzResultsHtml(s.podium, label, line, money, esc) });
+  if (s.podium) panels.push({ key: 'pz', tab: '🏆 Prizes', html: pzResultsHtml(s.podium, label, line, money, esc, closeGid) });
   if (s.lowscore) {
     const f = s.lowscore;
     const pk = f.period || (f.segments && f.segments.mode) || 'round';
@@ -19748,7 +19765,7 @@ async function openGatheringCloseSheet(gatheringId) {
       ${statusLine}${spotsHtml}${hcHtml}${bbHtml}${scratchHtml}${addedHtml}${strayHtml}${missingHtml}${removeHtml}${incompleteHtml}
       ${alreadyClosed ? `<div style="font-size:0.78rem;color:var(--text-muted);margin-bottom:6px">Already closed — saving again replaces the earlier result.</div>` : ''}
       ${(() => { const pzc = (config.game_configs || {}).podium, pzs = summary && summary.podium; return pzs ? tiebreakBannerHtml(pzs.ties, pzc && Array.isArray(pzc.tiebreak) ? pzc.tiebreak[0] : '', true, gatheringId, 'close', pzs.settled) : ''; })()}
-      <div style="border-top:1px solid var(--border);padding-top:6px">${renderGatheringPayoutHtml(summary)}</div>
+      <div style="border-top:1px solid var(--border);padding-top:6px">${renderGatheringPayoutHtml(summary, undefined, gatheringId)}</div>
       <div style="display:flex;gap:8px;margin-top:14px">
         <button class="btn btn-secondary btn-sm" style="flex:1" onclick="openGatheringCloseSheet(${gatheringId})">🔄 Refresh</button>
         <button class="btn btn-primary btn-sm" id="btn-gathering-close-confirm" style="flex:2" ${closeBlocked ? 'disabled' : ''}
@@ -23102,7 +23119,7 @@ function gatheringGamesPodiumSectionHtml() {
     </div>`;
 }
 // The published result: each prize with who took it, then the standings. label/line/money/esc are the results screen's own helpers.
-function pzResultsHtml(f, label, line, money, esc) {
+function pzResultsHtml(f, label, line, money, esc, closeGid) {
   const ord = n => ['', '1st', '2nd', '3rd', '4th', '5th'][n] || n + 'th', src = { round: 'round totals', scramble: 'the Scramble', fourball: 'BestBall', altshot: 'Alternate Shot', hilo: 'Hi-Lo', lowscore: 'Low Score' }[f.ranked_by] || 'round totals';
   let h = label(`🏆 Prizes — ${money(f.pot)}`);
   h += `<div style="font-size:0.74rem;color:var(--text-muted);margin:2px 0 4px">Ranked by ${esc(src)} (${f.basis === 'net' ? 'net' : 'gross'}). Overall and each flight are paid separately.</div>`;
@@ -23115,7 +23132,18 @@ function pzResultsHtml(f, label, line, money, esc) {
     });
     h += (sc.standings || []).map(r => line(`<span style="color:var(--text-muted);display:inline-block;min-width:1.6rem">${r.tied ? 'T' : ''}${r.place}</span>${esc(r.player)}`, `${esc(r.total)}`)).join('');
   });
-  if ((f.unflighted || []).length) h += `<div style="font-size:0.74rem;color:#b8860b;margin-top:6px">Not in a flight (no tee box set): ${f.unflighted.map(esc).join(', ')}. They can still win Overall.</div>`;
+  if ((f.unflighted || []).length) {
+    h += `<div style="font-size:0.74rem;color:#b8860b;margin-top:6px">Not in a flight (no tee box set): ${f.unflighted.map(esc).join(', ')}. They can still win Overall.</div>`;
+    // v4.111.2: at Close & Calculate (closeGid set) the host can place them in a flight right here; the podium and payouts recalculate.
+    const fl = (f.scopes || []).filter(sc => sc.id !== 'overall');
+    if (closeGid != null && fl.length) {
+      const btn = (sc, names, text) => `<button type="button" class="btn btn-primary btn-sm" style="padding:4px 12px;margin:2px 4px 2px 0" onclick="gcAssignFlight(${Number(closeGid)}, ${esc(JSON.stringify(sc.id))}, ${esc(JSON.stringify(names))})">${text}</button>`;
+      h += `<div style="background:rgba(212,160,23,0.12);border:1px solid rgba(212,160,23,0.4);border-radius:10px;padding:8px 12px;font-size:0.78rem;margin-top:8px"><b>Put them in a flight</b>
+        <div style="padding:4px 0">${fl.map(sc => btn(sc, f.unflighted, `All ${f.unflighted.length} &rarr; ${esc(sc.name)}`)).join('')}</div>
+        <details><summary style="cursor:pointer;color:var(--text-muted)">Or one at a time</summary>${f.unflighted.map(n => `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:3px 0"><b>${esc(n)}</b><span>${fl.map(sc => btn(sc, [n], esc(sc.name))).join('')}</span></div>`).join('')}</details></div>`;
+    }
+  }
+  if (closeGid != null && gcFlightAssignFor(closeGid)) h += `<div style="font-size:0.74rem;color:var(--text-muted);margin-top:6px">Some players were placed in a flight by hand. <a href="#" onclick="gcClearFlightAssign(${Number(closeGid)});return false" style="color:inherit">Clear those placements</a></div>`;
   if (f.given_back_each > 0) h += `<div style="font-size:0.74rem;color:var(--text-muted);margin-top:6px">${money(f.given_back_each)} a player goes back for any prize not paid.</div>`;
   return h;
 }

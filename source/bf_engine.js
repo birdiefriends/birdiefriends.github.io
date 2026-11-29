@@ -26,7 +26,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  const ENGINE_VERSION = '1.67.1';
+  const ENGINE_VERSION = '1.67.2';
 
   const norm = s => String(s || '').trim().toLowerCase();
 
@@ -1080,6 +1080,8 @@
   const PRIZE_SOURCES = ['scramble', 'fourball', 'altshot', 'hilo', 'lowscore'];
   function flightOfPlayer(flights, name, teeByPlayer) {
     const nm = norm(name), tee = teeByPlayer ? String(teeByPlayer.get ? teeByPlayer.get(nm) || '' : teeByPlayer[nm] || '').trim().toLowerCase() : '';
+    // v1.67.2: the host can place a player in a flight by hand at Close & Calculate, stored as '@<flight id>' in place of a tee name. It wins over the tee and the name list.
+    if (tee.charAt(0) === '@') { const hit = (flights || []).find(x => String(x.id).trim().toLowerCase() === tee.slice(1)); return hit ? hit.id : null; }
     const f = (flights || []).find(x => (x.players || []).some(pn => norm(pn) === nm) || (tee && (x.tees || []).some(t => String(t).trim().toLowerCase() === tee)));
     return f ? f.id : null;
   }
