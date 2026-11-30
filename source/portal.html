@@ -19732,31 +19732,47 @@ async function gcRemoveAdded(gid, player, hasCard) {
     openGatheringCloseSheet(gid);
   } catch (e) { showToast('❌ ' + e.message, true); }
 }
-const _gcCtpKey = new Map();
 // Close sheet: the host sees where each group started (as the groups reported it, else the plan) and can correct one. Changing it posts to the server and recalculates.
-async function gcSetStart(gatheringId, gi) {
+// Close sheet fixes save the moment a value is picked (no Set button), then the numbers recalculate in place: the sheet stays at the same scroll
+// position with the same boxes open. Several quick changes are batched into one recalculation.
+let _gcRecalcT = null;
+function gcRecalcSoon(gid) { clearTimeout(_gcRecalcT); _gcRecalcT = setTimeout(() => gcRecalcKeep(gid), 900); }
+async function gcRecalcKeep(gid) {
+  const body = document.getElementById('gathering-close-body'); if (!body) return;
+  const open = [...body.querySelectorAll('details[data-gc-fix]')].filter(d => d.open).map(d => d.getAttribute('data-gc-fix'));
+  const tops = []; for (let e = body; e && e !== document.body; e = e.parentElement) tops.push([e, e.scrollTop]);   // whichever ancestor scrolls
+  await openGatheringCloseSheet(gid);
+  const b2 = document.getElementById('gathering-close-body'); if (!b2) return;
+  b2.querySelectorAll('details[data-gc-fix]').forEach(d => { if (open.includes(d.getAttribute('data-gc-fix'))) d.open = true; });
+  tops.forEach(([e, t]) => { try { e.scrollTop = t; } catch (x) { /* detached */ } });
+}
+function gcFixMark(id, ok, msg) { const el = document.getElementById(id); if (el) { el.textContent = ok ? '✓ Saved' : (msg || 'Not saved'); el.style.color = ok ? 'var(--green-dark, #1a7f4b)' : '#c0392b'; } }
+async function gcSetStart(gatheringId, gi, sel) {
   const set = _groupSets[gatheringId] && _groupSets[gatheringId].published, gr = set && set.groups && set.groups[gi];
-  const h = Number((document.getElementById('gc-start-' + gi) || {}).value);
+  const h = Number((sel || document.getElementById('gc-start-' + gi) || {}).value);
   if (!gr || !(h >= 1 && h <= 18)) { showToast('Pick a hole', true); return; }
   const key = gamesScoreKeyForGid(gatheringId);
+  gcFixMark('gc-start-ok-' + gi, true, ''); const mk = document.getElementById('gc-start-ok-' + gi); if (mk) { mk.textContent = 'Saving…'; mk.style.color = 'var(--text-muted)'; }
   try {
     const resp = await fetch(`${SCORECARD_API}/bfe/start-holes`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event: key, hole: h, players: gr.members || [] }) });
     const d = await resp.json(); if (!d.ok) throw new Error(d.error || 'save failed');
     _srvStarts[key] = _srvStarts[key] || {}; (gr.members || []).forEach(n => { _srvStarts[key][String(n).trim().toLowerCase()] = h; });
-    showToast('Group ' + (gi + 1) + ' started on #' + h); openGatheringCloseSheet(gatheringId);
-  } catch (e) { showToast('Could not save: ' + e.message, true); }
+    gcFixMark('gc-start-ok-' + gi, true); gcRecalcSoon(gatheringId);
+  } catch (e) { gcFixMark('gc-start-ok-' + gi, false, 'Not saved'); showToast('Could not save: ' + e.message, true); }
 }
+const _gcCtpKey = new Map();
 async function gcSetCtp(gatheringId, hole) {
   const who = (document.getElementById('gc-ctp-who-' + hole) || {}).value, key = _gcCtpKey.get(gatheringId);
   if (!key) { showToast('Reload the Close sheet first', true); return; }
-  if (!who) { showToast('Pick who won #' + hole, true); return; }
-  const cur = _ctpData[hole]; if (cur && String(cur.player).trim().toLowerCase() === who.trim().toLowerCase()) { showToast(who + ' already leads #' + hole); return; }
-  const d = parseFloat((document.getElementById('gc-ctp-dist-' + hole) || {}).value);
+  if (!who) return;
+  const d = parseFloat((document.getElementById('gc-ctp-dist-' + hole) || {}).value), dist = d > 0 ? d : null, cur = _ctpData[hole];
+  if (cur && String(cur.player).trim().toLowerCase() === who.trim().toLowerCase() && (Number(cur.dist) || null) === dist) return;   // nothing changed
+  const mk = document.getElementById('gc-ctp-ok-' + hole); if (mk) { mk.textContent = 'Saving…'; mk.style.color = 'var(--text-muted)'; }
   try {
-    const resp = await fetch(`${BFE_API}/cttp`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event_name: key, hole, player: who, dist: d > 0 ? d : null }) });
+    const resp = await fetch(`${BFE_API}/cttp`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event_name: key, hole, player: who, dist }) });
     const data = await resp.json(); if (!data.ok) throw new Error(data.error || 'CTP save failed');
-    showToast('#' + hole + ': ' + who); openGatheringCloseSheet(gatheringId);
-  } catch (e) { showToast('Could not save: ' + e.message, true); }
+    gcFixMark('gc-ctp-ok-' + hole, true); gcRecalcSoon(gatheringId);
+  } catch (e) { gcFixMark('gc-ctp-ok-' + hole, false, 'Not saved'); showToast('Could not save: ' + e.message, true); }
 }
 async function openGatheringCloseSheet(gatheringId) {
   // Dev-87 (v4.6.2) — also opened from My History (after the Live Panel's
@@ -19805,12 +19821,10 @@ async function openGatheringCloseSheet(gatheringId) {
       const cc = config.cttp_config || {}, holes = [...new Set([...(cc.holes || []), ...(cc.prize_holes || [])].map(Number))].filter(h => h > 0).sort((x, y) => x - y);
       const roster = [...new Set([...(gatheringRegData.filter(r => r.gatheringId === gatheringId && r.status === 'Yes').map(r => r.player)), ...Object.values(ctpLeaders).map(l => l.player)].filter(Boolean))].sort((x, y) => x.localeCompare(y));
       const eh = v => escapeHtml(String(v ?? ''));
-      ctpFixHtml = `<details style="font-size:0.8rem;margin-bottom:8px;border:1px solid var(--border);border-radius:10px;padding:8px 12px"><summary style="cursor:pointer;font-weight:700;display:flex;align-items:center;justify-content:space-between;gap:10px"><span>🎯 Closest to the pin: ${holes.map(h => '#' + h + ' ' + (ctpLeaders[h] ? eh(ctpLeaders[h].player) : '—')).join(' · ')}</span><span class="btn btn-secondary btn-sm" style="padding:4px 12px;white-space:nowrap;flex:none">✏️ Fix a winner</span></summary>
-        ${holes.map(h => `<div style="display:flex;align-items:center;gap:6px;padding:6px 0;flex-wrap:wrap"><b style="min-width:34px">#${h}</b>
-          <select id="gc-ctp-who-${h}" style="height:34px;border-radius:6px;flex:1;min-width:140px">${roster.map(n => `<option value="${eh(n)}"${ctpLeaders[h] && String(ctpLeaders[h].player).toLowerCase() === n.toLowerCase() ? ' selected' : ''}>${eh(n)}</option>`).join('')}</select>
-          <input id="gc-ctp-dist-${h}" type="number" inputmode="decimal" min="0" placeholder="ft" value="${ctpLeaders[h] && ctpLeaders[h].dist ? ctpLeaders[h].dist : ''}" style="height:34px;width:60px;border-radius:6px">
-          <button class="btn btn-secondary btn-sm" style="padding:4px 12px" onclick="gcSetCtp(${gatheringId}, ${h})">Set</button></div>`).join('')}
-        <div style="color:var(--text-muted)">The newest entry leads, so this puts your pick in front. Then 🔄 Refresh.</div></details>`;
+      ctpFixHtml = `<details data-gc-fix="ctp" style="font-size:0.8rem;margin-bottom:8px;border:1px solid var(--border);border-radius:10px;padding:8px 12px"><summary style="cursor:pointer;list-style:none"><div style="font-weight:700;line-height:1.4;font-size:0.84rem">🎯 Closest to the pin<div style="font-weight:400;color:var(--text-muted);margin-top:2px">${holes.map(h => '#' + h + ' ' + (ctpLeaders[h] ? eh(ctpLeaders[h].player) : '—')).join(' · ')}</div></div><div style="margin-top:4px;font-weight:700;font-size:0.76rem;color:var(--green-dark)">✏️ Tap to fix ▾</div></summary>${holes.map(h => `<div style="display:flex;align-items:center;gap:6px;padding:6px 0;flex-wrap:wrap"><b style="min-width:34px">#${h}</b>
+          <select id="gc-ctp-who-${h}" onchange="gcSetCtp(${gatheringId}, ${h})" style="height:36px;border-radius:6px;flex:1;min-width:0">${roster.map(n => `<option value="${eh(n)}"${ctpLeaders[h] && String(ctpLeaders[h].player).toLowerCase() === n.toLowerCase() ? ' selected' : ''}>${eh(n)}</option>`).join('')}</select>
+          <input id="gc-ctp-dist-${h}" type="number" inputmode="decimal" min="0" placeholder="ft" onchange="gcSetCtp(${gatheringId}, ${h})" value="${ctpLeaders[h] && ctpLeaders[h].dist ? ctpLeaders[h].dist : ''}" style="height:36px;width:62px;border-radius:6px">
+          <span id="gc-ctp-ok-${h}" style="font-size:0.72rem;min-width:50px"></span></div>`).join('')}<div style="color:var(--text-muted);margin-top:6px">Pick a name and it saves at once and the numbers update. The newest entry leads.</div></details>`;
     }
     let startFixHtml = '';
     {
@@ -19818,11 +19832,10 @@ async function openGatheringCloseSheet(gatheringId) {
       if (pubSet && pubSet.mode === 'shotgun' && (pubSet.groups || []).length) {
         const lcn = x => String(x || '').trim().toLowerCase();
         const rowsS = pubSet.groups.map((gr, gi) => { const mem = gr.members || [], real = mem.map(n => Number(realSt[lcn(n)])).find(v => v >= 1), cur = real || Number(gr.start_hole) || 0;
-          return `<div style="display:flex;align-items:center;gap:6px;padding:5px 0;flex-wrap:wrap"><span style="flex:1;min-width:150px"><b>Group ${gi + 1}</b> <span style="color:var(--text-muted)">${mem.map(m => escapeHtml(String(m).split(' ').slice(-1)[0])).join(', ')}</span>${real && real !== Number(gr.start_hole) ? ' <span style="color:#b8860b">· moved from #' + (gr.start_hole || '?') + '</span>' : ''}</span>
-            <select id="gc-start-${gi}" style="height:34px;border-radius:6px">${Array.from({ length: 18 }, (_, k) => `<option value="${k + 1}"${cur === k + 1 ? ' selected' : ''}>#${k + 1}</option>`).join('')}</select>
-            <button class="btn btn-secondary btn-sm" style="padding:4px 12px" onclick="gcSetStart(${gatheringId}, ${gi})">Set</button></div>`; }).join('');
-        startFixHtml = `<details style="font-size:0.8rem;margin-bottom:8px;border:1px solid var(--border);border-radius:10px;padding:8px 12px"><summary style="cursor:pointer;font-weight:700;display:flex;align-items:center;justify-content:space-between;gap:10px"><span>⛳ Where each group started</span><span class="btn btn-secondary btn-sm" style="padding:4px 12px;white-space:nowrap;flex:none">✏️ Check starts</span></summary>${rowsS}
-          <div style="color:var(--text-muted)">Turkeys and MiserBall count holes in the order each group played them, so this matters when a group started off the plan. After a change, the numbers recalculate.</div></details>`;
+          return `<div style="display:flex;align-items:center;gap:8px;padding:6px 0"><span style="flex:1;min-width:0;line-height:1.3"><b>Group ${gi + 1}</b> <span style="color:var(--text-muted)">${mem.map(m => escapeHtml(String(m).split(' ').slice(-1)[0])).join(', ')}</span>${real && real !== Number(gr.start_hole) ? ' <span style="color:#b8860b;white-space:nowrap">· was #' + (gr.start_hole || '?') + '</span>' : ''}</span>
+            <select id="gc-start-${gi}" onchange="gcSetStart(${gatheringId}, ${gi}, this)" style="height:36px;border-radius:6px;flex:none">${Array.from({ length: 18 }, (_, k) => `<option value="${k + 1}"${cur === k + 1 ? ' selected' : ''}>#${k + 1}</option>`).join('')}</select>
+            <span id="gc-start-ok-${gi}" style="font-size:0.72rem;min-width:50px"></span></div>`; }).join('');
+        startFixHtml = `<details data-gc-fix="start" style="font-size:0.8rem;margin-bottom:8px;border:1px solid var(--border);border-radius:10px;padding:8px 12px"><summary style="cursor:pointer;list-style:none"><div style="font-weight:700;line-height:1.4;font-size:0.84rem">⛳ Where each group started</div><div style="margin-top:4px;font-weight:700;font-size:0.76rem;color:var(--green-dark)">✏️ Tap to fix ▾</div></summary>${rowsS}<div style="color:var(--text-muted);margin-top:6px">Turkeys and MiserBall count holes in the order each group played them. Pick a hole and it saves at once and the numbers update.</div></details>`;
       }
     }
     const allCards = latestScorecardPerPlayer(scData.scorecards || []);

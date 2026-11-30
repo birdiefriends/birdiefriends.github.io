@@ -19,8 +19,8 @@ ok(src.includes("(r.members.length === 1 ? r.members[0] : r.label)") && !/font-s
 ok((src.match(/\(pr\.length === 1 \? first\(pr\[0\]\) : pr\.map\(firstOnly\)\.join\(' & '\)\)/g) || []).length === 2, 'the score-row label and who-line show a one-player team by full name');
 ok(src.includes("const teeTag = m => { const t = (set.tees && set.tees[lc(m)]) || set.tee_default || '';") && (src.match(/\+ teeTag\(/g) || []).length >= 2, 'the published Groups sheet shows each player\'s tee box (solos and team members)');
 ok(src.includes("const curLead = _ctpData[_ctpHole];") && !src.includes("already has a CttP entry"), 'a CTP name can be put back in front unless that player already leads the hole');
-ok(src.includes('✏️ Fix a winner'), 'Fix a winner is a visible button, not subtle text');
-ok(src.includes('async function gcSetCtp(gatheringId, hole)') && src.includes('${ctpFixHtml}') && src.includes('Fix a winner'), 'the Close sheet lets the host set a Closest to the pin winner for any hole, from any registered player');
+ok(src.includes('data-gc-fix="ctp"') && src.includes('✏️ Tap to fix ▾') && !src.includes('✏️ Fix a winner'), 'the CTP fix is one full-width box with a clear Tap to fix line, not a squeezed row');
+ok(src.includes('async function gcSetCtp(gatheringId, hole)') && src.includes('${ctpFixHtml}') && src.includes('onchange="gcSetCtp(${gatheringId}, ${h})"') && !src.includes('onclick="gcSetCtp('), 'the Close sheet lets the host fix a Closest to the pin winner for any hole, saving as soon as a name is picked');
 ok(src.includes('No tee boxes on file.') && src.includes('${flightWarn}'), 'the Close sheet warns when Prizes flights have no tee data, instead of silently paying Overall only');
 ok(src.includes("lowscore: r.lowscore, podium: r.podium, given_back: r.given_back }));"), 'Who gets paid carries Prizes (podium) winnings, so they show as Prizes and not as Returned');
 ok(!src.includes("? 'Returned' : gShort(id)"), "no earnings line is labelled 'Returned'");

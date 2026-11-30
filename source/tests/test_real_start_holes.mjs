@@ -53,9 +53,28 @@ const src = fs.readFileSync(new URL('../portal.html', import.meta.url), 'utf8'),
 ok(src.includes("skPostStart(g, h)") && src.includes('/bfe/start-holes'), '"Change start" posts the real start hole to the server');
 ok(src.includes('skServerStart(gp.reduce') && src.includes('const sv = skServerStart(g.players)'), 'the Live panel (and so the coin-marker duty) follows the real start holes');
 ok(src.includes('real) Object.keys(real).forEach') && src.includes('await loadServerStarts(gamesScoreKeyForGid(gatheringId));'), 'Close loads the real start holes and they beat the plan');
-ok(src.includes('async function gcSetStart(gatheringId, gi)') && src.includes('Where each group started') && src.includes('${startFixHtml}'), 'the Close sheet shows where each group started and lets the host correct one');
+ok(src.includes('async function gcSetStart(gatheringId, gi, sel)') && src.includes('Where each group started') && src.includes('${startFixHtml}') && src.includes('onchange="gcSetStart(${gatheringId}, ${gi}, this)"') && !src.includes('onclick="gcSetStart('), 'the Close sheet shows where each group started; picking a hole saves at once');
 ok(src.includes('p.played != null ? p.played : p.hole') && src.includes('t.played != null ? t.played : t.hole'), 'MiserBall lists order by holes played');
 ok(wk.includes("url.pathname === '/bfe/start-holes'") && wk.includes('CREATE TABLE IF NOT EXISTS bfe_start_holes'), 'Worker route exists and creates its own table');
 ok(src.includes('(${bbOrd(p.played)} hole played)') && src.includes('(${bbOrd(t.played)} hole played)'), 'MiserBall rows show the place in the round: Lost it on #7 (9th hole played)');
 ok(src.includes('async function ensureGroupSet(gid, force)') && src.includes('await ensureGroupSet(gatheringId, true);'), 'Close reads the Groups fresh from the server, so a Fix made after the page loaded (start holes, tees) is not ignored');
+{ // behaviour: picking a start hole / a CTP winner saves at once (no Set button) and asks for a recalculation
+  const { extractFn } = await import('./extract.mjs'); const vm = await import('vm');
+  const posts = [], marks = {}, recalcs = [];
+  const els = {}; const el = id => els[id] || (els[id] = { id, value: '', style: {}, textContent: '' });
+  const ctx = { console, JSON, Number, String, Math, parseFloat, Object, Set, _groupSets: { 7: { published: { mode: 'shotgun', groups: [{ members: ['Evan L', 'Jordan K', 'Ann'], start_hole: 8 }] } } }, _srvStarts: {}, _ctpData: { 18: { player: 'Bill S', dist: 12 } },
+    _gcCtpKey: new Map([[7, 'gathering:7']]), BFE_API: 'https://bfe', SCORECARD_API: 'https://bfe', document: { getElementById: el }, showToast: () => {}, gamesScoreKeyForGid: g => 'gathering:' + g,
+    fetch: async (u, o) => { posts.push([u, JSON.parse(o.body)]); return { json: async () => ({ ok: true }) }; }, gcRecalcSoon: g => recalcs.push(g) };
+  vm.createContext(ctx);
+  vm.runInContext(['gcFixMark', 'gcSetStart', 'gcSetCtp'].map(n => extractFn(src, n)).join('\n') + '\nthis.ss = gcSetStart; this.sc = gcSetCtp;', ctx);
+  await ctx.ss(7, 0, { value: '17' });
+  ok(posts.length === 1 && posts[0][0] === 'https://bfe/bfe/start-holes' && posts[0][1].hole === 17 && posts[0][1].players.join() === 'Evan L,Jordan K,Ann', 'picking #17 for the group saves for all three players: ' + JSON.stringify(posts[0]));
+  ok(ctx._srvStarts['gathering:7']['evan l'] === 17 && recalcs.length === 1, 'this page uses it at once and one recalculation is scheduled');
+  el('gc-ctp-who-18').value = 'Tim Wargo'; el('gc-ctp-dist-18').value = '';
+  await ctx.sc(7, 18);
+  ok(posts.length === 2 && posts[1][0] === 'https://bfe/cttp' && posts[1][1].player === 'Tim Wargo' && posts[1][1].hole === 18, 'picking Tim Wargo for #18 saves at once: ' + JSON.stringify(posts[1]));
+  el('gc-ctp-who-18').value = 'Bill S'; el('gc-ctp-dist-18').value = '12';
+  await ctx.sc(7, 18);
+  ok(posts.length === 2, 'no change (same leader, same distance) posts nothing');
+}
 console.log(`real_start_holes: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
