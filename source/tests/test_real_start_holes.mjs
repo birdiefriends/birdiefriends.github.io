@@ -57,4 +57,5 @@ ok(src.includes('async function gcSetStart(gatheringId, gi)') && src.includes('W
 ok(src.includes('p.played != null ? p.played : p.hole') && src.includes('t.played != null ? t.played : t.hole'), 'MiserBall lists order by holes played');
 ok(wk.includes("url.pathname === '/bfe/start-holes'") && wk.includes('CREATE TABLE IF NOT EXISTS bfe_start_holes'), 'Worker route exists and creates its own table');
 ok(src.includes('(${bbOrd(p.played)} hole played)') && src.includes('(${bbOrd(t.played)} hole played)'), 'MiserBall rows show the place in the round: Lost it on #7 (9th hole played)');
+ok(src.includes('async function ensureGroupSet(gid, force)') && src.includes('await ensureGroupSet(gatheringId, true);'), 'Close reads the Groups fresh from the server, so a Fix made after the page loaded (start holes, tees) is not ignored');
 console.log(`real_start_holes: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
