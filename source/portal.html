@@ -12464,9 +12464,10 @@ async function submitCttp(evtName) {
   // which only ever recognizes an individual roster name for CTP payout.
   const ctpPlayer = _ctpPlayer || currentPlayer;
   if (_ctpSubmitting || !_ctpHole || !ctpPlayer) return;
-  const alreadyEntered = (_ctpHistory[_ctpHole] || []).some(e => e.player.trim().toLowerCase() === ctpPlayer.trim().toLowerCase());
+  const curLead = _ctpData[_ctpHole];   // newest claim leads, so only the CURRENT leader is a duplicate; anyone else can be put back in front
+  const alreadyEntered = !!(curLead && String(curLead.player || '').trim().toLowerCase() === ctpPlayer.trim().toLowerCase());
   if (alreadyEntered) {
-    showToast(`${ctpPlayer} already has a CttP entry on #${_ctpHole}`, true);
+    showToast(`${ctpPlayer} already leads #${_ctpHole}`, true);
     return;
   }
   const distVal = document.getElementById('cttp-dist-input');
@@ -19665,6 +19666,19 @@ async function gcRemoveAdded(gid, player, hasCard) {
     openGatheringCloseSheet(gid);
   } catch (e) { showToast('❌ ' + e.message, true); }
 }
+const _gcCtpKey = new Map();
+async function gcSetCtp(gatheringId, hole) {
+  const who = (document.getElementById('gc-ctp-who-' + hole) || {}).value, key = _gcCtpKey.get(gatheringId);
+  if (!key) { showToast('Reload the Close sheet first', true); return; }
+  if (!who) { showToast('Pick who won #' + hole, true); return; }
+  const cur = _ctpData[hole]; if (cur && String(cur.player).trim().toLowerCase() === who.trim().toLowerCase()) { showToast(who + ' already leads #' + hole); return; }
+  const d = parseFloat((document.getElementById('gc-ctp-dist-' + hole) || {}).value);
+  try {
+    const resp = await fetch(`${BFE_API}/cttp`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event_name: key, hole, player: who, dist: d > 0 ? d : null }) });
+    const data = await resp.json(); if (!data.ok) throw new Error(data.error || 'CTP save failed');
+    showToast('#' + hole + ': ' + who); openGatheringCloseSheet(gatheringId);
+  } catch (e) { showToast('Could not save: ' + e.message, true); }
+}
 async function openGatheringCloseSheet(gatheringId) {
   // Dev-87 (v4.6.2) — also opened from My History (after the Live Panel's
   // 8-hour window), where the Gathering may have aged out of gatheringData:
@@ -19700,13 +19714,23 @@ async function openGatheringCloseSheet(gatheringId) {
     // CTP leaders — same loadCtpData read (D1 for Gatherings) + "most recent
     // claim leads" rule the Live Panel board uses, so the payout matches what
     // players saw live.
-    let ctpLeaders = {};
+    let ctpLeaders = {}, ctpFixHtml = '';
     if ((config.games || []).includes('cttp')) {
       const liveEvt = _shadowRef ? { source: 'event_shadow', gatheringId, name: eventNameFromRef(_shadowRef) }
         : eventData.find(e => e.source === 'gathering' && e.gatheringId === gatheringId)
         || g || { source: 'gathering', gatheringId, name: config.gathering_name || '' };
       await loadCtpData(liveEvt);
       ctpLeaders = { ..._ctpData };
+      _gcCtpKey.set(gatheringId, evtPhotoKey(liveEvt));
+      const cc = config.cttp_config || {}, holes = [...new Set([...(cc.holes || []), ...(cc.prize_holes || [])].map(Number))].filter(h => h > 0).sort((x, y) => x - y);
+      const roster = [...new Set([...(gatheringRegData.filter(r => r.gatheringId === gatheringId && r.status === 'Yes').map(r => r.player)), ...Object.values(ctpLeaders).map(l => l.player)].filter(Boolean))].sort((x, y) => x.localeCompare(y));
+      const eh = v => escapeHtml(String(v ?? ''));
+      ctpFixHtml = `<details style="font-size:0.8rem;margin-bottom:8px"><summary style="cursor:pointer;font-weight:700">🎯 Closest to the pin: ${holes.map(h => '#' + h + ' ' + (ctpLeaders[h] ? eh(ctpLeaders[h].player) : '—')).join(' · ')} <span style="font-weight:400;color:var(--text-muted)">· Fix a winner</span></summary>
+        ${holes.map(h => `<div style="display:flex;align-items:center;gap:6px;padding:6px 0;flex-wrap:wrap"><b style="min-width:34px">#${h}</b>
+          <select id="gc-ctp-who-${h}" style="height:34px;border-radius:6px;flex:1;min-width:140px">${roster.map(n => `<option value="${eh(n)}"${ctpLeaders[h] && String(ctpLeaders[h].player).toLowerCase() === n.toLowerCase() ? ' selected' : ''}>${eh(n)}</option>`).join('')}</select>
+          <input id="gc-ctp-dist-${h}" type="number" inputmode="decimal" min="0" placeholder="ft" value="${ctpLeaders[h] && ctpLeaders[h].dist ? ctpLeaders[h].dist : ''}" style="height:34px;width:60px;border-radius:6px">
+          <button class="btn btn-secondary btn-sm" style="padding:4px 12px" onclick="gcSetCtp(${gatheringId}, ${h})">Set</button></div>`).join('')}
+        <div style="color:var(--text-muted)">The newest entry leads, so this puts your pick in front. Then 🔄 Refresh.</div></details>`;
     }
     const allCards = latestScorecardPerPlayer(scData.scorecards || []);
     const cards = gcActiveCards(gatheringId, allCards);
@@ -19744,6 +19768,10 @@ async function openGatheringCloseSheet(gatheringId) {
           ⚠️ Blank holes: ${incomplete.map(x => `<b>${esc(x.player)}</b> (#${x.holes.slice(0, 6).join(', #')}${x.holes.length > 6 ? '…' : ''})`).join('; ')}<br>
           <span style="color:var(--text-muted)">A blank hole can't win or tie a skin. Finish them in Score mode (or the Card Score Sheet), then Refresh.</span></div>`
       : '';
+    // Prizes flights are made from each player's tee box (the published Groups). With no tee data the flights come out empty and only Overall pays, so say so before the host closes.
+    const pzTbl = ((config.game_configs || {}).podium || {}).table, teeMap = gatheringTeesByPlayer(gatheringId);
+    const flightWarn = pzTbl && (pzTbl.flights || []).length && !teeMap
+      ? `<div style="background:rgba(192,57,43,0.08);border:1px solid rgba(192,57,43,0.3);border-radius:10px;padding:8px 12px;font-size:0.78rem;margin-bottom:8px">⛳ <b>No tee boxes on file.</b> Prizes flights (${pzTbl.flights.map(f => esc(f.name)).join(', ')}) are built from the tee box each player was given in the published Groups, so right now only Overall can pay. Publish the Groups with tee boxes, then 🔄 Refresh.</div>` : '';
     const alreadyClosed = config.status === 'closed';
     const spotsHtml = openSpots.length
       ? `<div style="background:rgba(192,57,43,0.08);border:1px solid rgba(192,57,43,0.3);border-radius:10px;padding:8px 12px;font-size:0.78rem;margin-bottom:8px">
@@ -19789,7 +19817,7 @@ async function openGatheringCloseSheet(gatheringId) {
     const bbOnlyHold = recon.bbMissing.length > 0 && cards.length && !recon.blocking;   // held only for the ball answers: the button points at them instead of sitting dead
     const closeBlocked = !cards.length || recon.blocking || (recon.bbMissing.length > 0 && !bbOnlyHold);
     body.innerHTML = `
-      ${statusLine}${spotsHtml}${hcHtml}${bbHtml}${scratchHtml}${addedHtml}${strayHtml}${missingHtml}${removeHtml}${incompleteHtml}
+      ${statusLine}${spotsHtml}${flightWarn}${hcHtml}${ctpFixHtml}${bbHtml}${scratchHtml}${addedHtml}${strayHtml}${missingHtml}${removeHtml}${incompleteHtml}
       ${alreadyClosed ? `<div style="font-size:0.78rem;color:var(--text-muted);margin-bottom:6px">Already closed — saving again replaces the earlier result.</div>` : ''}
       ${(() => { const pzc = (config.game_configs || {}).podium, pzs = summary && summary.podium; return pzs ? tiebreakBannerHtml(pzs.ties, pzc && Array.isArray(pzc.tiebreak) ? pzc.tiebreak[0] : '', true, gatheringId, 'close', pzs.settled) : ''; })()}
       <div style="border-top:1px solid var(--border);padding-top:6px">${renderGatheringPayoutHtml(summary, undefined, gatheringId)}</div>

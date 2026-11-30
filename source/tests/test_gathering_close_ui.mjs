@@ -4,7 +4,7 @@ const HERE = (p) => fileURLToPath(new URL(p, import.meta.url));
 const src = fs.readFileSync(HERE('../portal.html'), 'utf8');
 let pass = 0, fail = 0;
 const ok = (c, m) => { c ? pass++ : fail++; if (!c) console.log('FAIL', m); };
-const fns = ['gatheringAddon','escapeHtml','evtPhotoKey','computeGatheringGamesPayout','latestScorecardPerPlayer','gatheringAsPlayed','gcActiveCards','ensureGroupSet','gcRemoveNoShowPick','scorecardMissingHoles','bbCleanName','skinWonText','renderGatheringPayoutHtml','gpTabStyle','gpBtnStyle','openGatheringCloseSheet','gatheringRowWithLiveTeams','gcReconcile','confirmGatheringClose','loadHistoryGameResults','reopenGatheringGames','openModal','closeModal','gamesScoreKeyForGid','eventNameFromRef','historyShadowGid','eventShadowFor','eventGamesRef','eventLocalDay'];
+const fns = ['gatheringAddon','escapeHtml','evtPhotoKey','computeGatheringGamesPayout','latestScorecardPerPlayer','gatheringAsPlayed','gcActiveCards','ensureGroupSet','gatheringTeesByPlayer','gatheringStartHoles','gatheringTeesByPlayer','gcRemoveNoShowPick','scorecardMissingHoles','bbCleanName','skinWonText','renderGatheringPayoutHtml','gpTabStyle','gpBtnStyle','openGatheringCloseSheet','gatheringRowWithLiveTeams','gcReconcile','confirmGatheringClose','loadHistoryGameResults','reopenGatheringGames','openModal','closeModal','gamesScoreKeyForGid','eventNameFromRef','historyShadowGid','eventShadowFor','eventGamesRef','eventLocalDay'];
 function setup({ player = 'Brian Hager', status = 'open', hostId = 'Brian Hager', agedOut = false } = {}) {
   const dom = new JSDOM(`<body><div id="gathering-close-modal"><div id="gathering-close-body"></div></div><div id="history-game-results"></div></body>`);
   const posts = []; const toasts = [];
@@ -17,7 +17,7 @@ function setup({ player = 'Brian Hager', status = 'open', hostId = 'Brian Hager'
     gatheringData: agedOut ? [] : [{ gatheringId: 42, hostId, name: 'Jefferson Event', source: 'gathering', holes: 18 }],
     eventData: agedOut ? [] : [{ source: 'gathering', gatheringId: 42, name: 'Jefferson Event' }],
     gatheringRegData: agedOut ? [] : ['Brian Hager','Scott Justus','Tony Choy','No Show'].map(p => ({ gatheringId: 42, player: p, status: 'Yes' })).concat([{ gatheringId: 42, player: 'Nope', status: 'No' }]),
-    _ctpData: {}, showToast: (m, e) => toasts.push([m, !!e]),
+    _ctpData: {}, _gcCtpKey: new Map(), showToast: (m, e) => toasts.push([m, !!e]),
     loadCtpData: async (evt) => { ctx._ctpLoadedFor = evt.name; ctx._ctpData = { 3: { player: 'Scott Justus', dist: 8 } }; },
     refreshGatheringGamesIndex: async () => { ctx._refreshed = (ctx._refreshed || 0) + 1; },
     fetch: async (url, opts) => {
