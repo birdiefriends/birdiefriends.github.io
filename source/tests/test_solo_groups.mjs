@@ -24,4 +24,6 @@ ok(src.includes('async function gcSetCtp(gatheringId, hole)') && src.includes('$
 ok(src.includes('No tee boxes on file.') && src.includes('${flightWarn}'), 'the Close sheet warns when Prizes flights have no tee data, instead of silently paying Overall only');
 ok(src.includes("lowscore: r.lowscore, podium: r.podium, given_back: r.given_back }));"), 'Who gets paid carries Prizes (podium) winnings, so they show as Prizes and not as Returned');
 ok(!src.includes("? 'Returned' : gShort(id)"), "no earnings line is labelled 'Returned'");
+ok(src.includes("tab: '🏆 Podium'") && !src.includes("tab: '🏆 Prizes'") && src.includes("panels.splice(si + 1, 0, panels.splice(pi, 1)[0])"), 'results tab is Podium and sits right after Summary');
+ok(!src.includes("${r.tied ? 'T' : ''}${r.place}</span>${esc(r.player)}`, `${esc(r.total)}`)).join('');"), 'Podium tab lists only the placers, not every finisher');
 console.log(`solo_groups: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

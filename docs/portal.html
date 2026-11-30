@@ -19262,7 +19262,7 @@ function renderGatheringPayoutHtml(s, fbCfg, closeGid) {
   // Many games (Hi-Lo + Skins + CTP + MiserBall + Birdie Payouts ...) no longer fit on a phone: the name column used to collapse to nothing.
   // Past 4 money columns the score moves under the name, the columns tighten, and the table scrolls sideways rather than overlapping.
   const moneyCols = games.length + (anyBack ? 1 : 0), compact = moneyCols >= 4, scoreCol = hasRank && !compact;
-  const gShort = id => id === 'skins' ? 'Skins' : id === 'cttp' ? 'CTP' : id === 'birdieball' ? (bbCleanName(s.birdieball && s.birdieball.name) || 'Miser') : id === 'birdiepay' ? 'Birdies' : id === 'turkeys' ? 'Turkey' : id === 'fourball' ? 'BestBall' : (() => { const m = (BFEngine.getGame(id) || {}).meta || {}; return m.tab || m.label || id; })();
+  const gShort = id => id === 'podium' ? 'Podium' : id === 'skins' ? 'Skins' : id === 'cttp' ? 'CTP' : id === 'birdieball' ? (bbCleanName(s.birdieball && s.birdieball.name) || 'Miser') : id === 'birdiepay' ? 'Birdies' : id === 'turkeys' ? 'Turkey' : id === 'fourball' ? 'BestBall' : (() => { const m = (BFEngine.getGame(id) || {}).meta || {}; return m.tab || m.label || id; })();
   const gFull = id => id === 'turkeys' ? 'Turkeys' : id === 'birdiepay' ? 'Birdie Payouts' : id === 'cttp' ? 'Closest to the Pin' : id === 'birdieball' ? (bbCleanName(s.birdieball && s.birdieball.name) || 'MiserBall') : gShort(id);
   const colW = compact ? '2.1rem' : '2.5rem', nameMin = compact ? '4.6rem' : '0';
   const cols = `${compact ? '0.9rem' : '1.4rem'} minmax(${nameMin},1fr) ${scoreCol ? '2.3rem ' : ''}${games.map(() => colW).join(' ')}${games.length ? ' ' : ''}${anyBack ? colW + ' ' : ''}${compact ? '2.5rem' : '3rem'}`;
@@ -19302,7 +19302,7 @@ function renderGatheringPayoutHtml(s, fbCfg, closeGid) {
     addLine('⚖️', 'Hi-Lo', s.hilo, s.hilo && s.hilo.segments ? s.hilo.segments.win_by : null);
     addLine('⚔️', 'Match Play', s.matchplay, s.matchplay && s.matchplay.segments ? s.matchplay.segments.win_by : null);
     addLine('🎯', 'Individual Low Score', s.lowscore, null);
-    if (s.podium) lines.push(`<div style="padding:3px 0">🏆 <b>Prizes</b> <span style="color:var(--text-muted)">(${s.podium.basis === 'net' ? 'net' : 'gross'})</span> · ${(s.podium.flights || []).length ? 'Overall and ' + s.podium.flights.map(f => esc(f.name)).join(', ') : 'Overall'}, ${(s.podium.prizes || []).length} prizes</div>`);
+    if (s.podium) lines.push(`<div style="padding:3px 0">🏆 <b>Podium</b> <span style="color:var(--text-muted)">(${s.podium.basis === 'net' ? 'net' : 'gross'})</span> · ${(s.podium.flights || []).length ? 'Overall and ' + s.podium.flights.map(f => esc(f.name)).join(', ') : 'Overall'}, ${(s.podium.prizes || []).length} prizes</div>`);
     if (lines.length) sum += `<div style="font-size:0.78rem;line-height:1.45;background:rgba(255,255,255,0.45);border-radius:10px;padding:6px 10px;margin:2px 0 8px"><div style="font-size:0.68rem;letter-spacing:0.06em;text-transform:uppercase;color:var(--text-hint);margin-bottom:2px">How it was played</div>${lines.join('')}${gameStrokes.size ? '<div style="padding:3px 0;color:var(--text-muted)">The Net column uses each player\'s full handicap strokes. Games played off the low use fewer, shown under each name.</div>' : ''}</div>`;
   }
   if (oneBallOnly) sum += BFEngine.sideFormGames().filter(id => id !== 'scramble').map(id => (s[id] ? sideResultHeroHtml(s[id], id) : '')).join('');
@@ -19500,7 +19500,7 @@ function renderGatheringPayoutHtml(s, fbCfg, closeGid) {
     panels.push({ key: gid, tab, html: h });
   });
   // ── Low Score: lowest individual total in each scoring period; a tie is a push (no blood) ──
-  if (s.podium) panels.push({ key: 'pz', tab: '🏆 Prizes', html: pzResultsHtml(s.podium, label, line, money, esc, closeGid) });
+  if (s.podium) panels.push({ key: 'pz', tab: '🏆 Podium', html: pzResultsHtml(s.podium, label, line, money, esc, closeGid) });
   if (s.lowscore) {
     const f = s.lowscore;
     const pk = f.period || (f.segments && f.segments.mode) || 'round';
@@ -19546,6 +19546,7 @@ function renderGatheringPayoutHtml(s, fbCfg, closeGid) {
     panels.push({ key: 'str', tab: '⚖️ Strokes', html: h });
   }
 
+  { const pi = panels.findIndex(x => x.key === 'pz'), si = panels.findIndex(x => x.key === 'sum'); if (pi > -1 && si > -1 && pi !== si + 1) panels.splice(si + 1, 0, panels.splice(pi, 1)[0]); }   // Podium sits right after Summary
   const tabBar = panels.length > 1
     ? `<div style="display:flex;gap:4px;overflow-x:auto;white-space:nowrap;border-bottom:1px solid var(--border);margin-bottom:8px;-webkit-overflow-scrolling:touch">${panels.map((p, i) =>
         `<button type="button" data-gp-tab="${p.key}" onclick="gpTab('${uid}','${p.key}')" style="${gpTabStyle(i === 0)}">${p.tab}</button>`).join('')}</div>`
@@ -19768,10 +19769,10 @@ async function openGatheringCloseSheet(gatheringId) {
           ⚠️ Blank holes: ${incomplete.map(x => `<b>${esc(x.player)}</b> (#${x.holes.slice(0, 6).join(', #')}${x.holes.length > 6 ? '…' : ''})`).join('; ')}<br>
           <span style="color:var(--text-muted)">A blank hole can't win or tie a skin. Finish them in Score mode (or the Card Score Sheet), then Refresh.</span></div>`
       : '';
-    // Prizes flights are made from each player's tee box (the published Groups). With no tee data the flights come out empty and only Overall pays, so say so before the host closes.
+    // Podium flights are made from each player's tee box (the published Groups). With no tee data the flights come out empty and only Overall pays, so say so before the host closes.
     const pzTbl = ((config.game_configs || {}).podium || {}).table, teeMap = gatheringTeesByPlayer(gatheringId);
     const flightWarn = pzTbl && (pzTbl.flights || []).length && !teeMap
-      ? `<div style="background:rgba(192,57,43,0.08);border:1px solid rgba(192,57,43,0.3);border-radius:10px;padding:8px 12px;font-size:0.78rem;margin-bottom:8px">⛳ <b>No tee boxes on file.</b> Prizes flights (${pzTbl.flights.map(f => esc(f.name)).join(', ')}) are built from the tee box each player was given in the published Groups, so right now only Overall can pay. Publish the Groups with tee boxes, then 🔄 Refresh.</div>` : '';
+      ? `<div style="background:rgba(192,57,43,0.08);border:1px solid rgba(192,57,43,0.3);border-radius:10px;padding:8px 12px;font-size:0.78rem;margin-bottom:8px">⛳ <b>No tee boxes on file.</b> Podium flights (${pzTbl.flights.map(f => esc(f.name)).join(', ')}) are built from the tee box each player was given in the published Groups, so right now only Overall can pay. Publish the Groups with tee boxes, then 🔄 Refresh.</div>` : '';
     const alreadyClosed = config.status === 'closed';
     const spotsHtml = openSpots.length
       ? `<div style="background:rgba(192,57,43,0.08);border:1px solid rgba(192,57,43,0.3);border-radius:10px;padding:8px 12px;font-size:0.78rem;margin-bottom:8px">
@@ -23176,7 +23177,7 @@ function gatheringGamesPodiumSectionHtml() {
 // The published result: each prize with who took it, then the standings. label/line/money/esc are the results screen's own helpers.
 function pzResultsHtml(f, label, line, money, esc, closeGid) {
   const ord = n => ['', '1st', '2nd', '3rd', '4th', '5th'][n] || n + 'th', src = { round: 'round totals', scramble: 'the Scramble', fourball: 'BestBall', altshot: 'Alternate Shot', hilo: 'Hi-Lo', lowscore: 'Low Score' }[f.ranked_by] || 'round totals';
-  let h = label(`🏆 Prizes — ${money(f.pot)}`);
+  let h = label(`🏆 Podium — ${money(f.pot)}`);
   h += `<div style="font-size:0.74rem;color:var(--text-muted);margin:2px 0 4px">Ranked by ${esc(src)} (${f.basis === 'net' ? 'net' : 'gross'}). Overall and each flight are paid separately.</div>`;
   if (f.scaled) h += `<div style="font-size:0.72rem;color:#b8860b;margin-bottom:2px">The prizes asked for ${money(f.asked)} but the prize pot is ${money(f.pot)}, so each was reduced to fit</div>`;
   (f.scopes || []).forEach(sc => {
@@ -23185,7 +23186,6 @@ function pzResultsHtml(f, label, line, money, esc, closeGid) {
       const w = pz.winners || [];
       h += line(`${ord(pz.place)} <span style="color:var(--text-muted)">${money(pz.amount)}${pz.pct ? ` (${pz.pct}%)` : ''}</span>`, w.length ? w.map(x => `<b>${esc(x.player)}</b> ${money(x.amount)}${x.tied ? ' (tie)' : ''}`).join(', ') : `<span style="color:var(--text-muted)">Not finished, goes back</span>`);
     });
-    h += (sc.standings || []).map(r => line(`<span style="color:var(--text-muted);display:inline-block;min-width:1.6rem">${r.tied ? 'T' : ''}${r.place}</span>${esc(r.player)}`, `${esc(r.total)}`)).join('');
   });
   if ((f.unflighted || []).length) {
     h += `<div style="font-size:0.74rem;color:#b8860b;margin-top:6px">Not in a flight (no tee box set): ${f.unflighted.map(esc).join(', ')}. They can still win Overall.</div>`;

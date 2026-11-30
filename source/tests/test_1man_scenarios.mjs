@@ -114,7 +114,7 @@ import fs from 'fs'; import vm from 'vm'; import { extractFn } from './extract.m
   let html = '', err = null;
   try { vm.runInContext(need.map(n => { try { return extractFn(src, n); } catch (e) { return ''; } }).join('\n') + '\nthis.f = renderGatheringPayoutHtml;', c); html = c.f(stored); } catch (e) { err = e; }
   ok(!err, 'the results card renders for the 1Man summary' + (err ? ': ' + err.message : ''));
-  ok(/Prizes/.test(html) && /Overall/.test(html) && /Green/.test(html) && /Combo\+/.test(html), 'the card shows Prizes with Overall and both flights');
+  ok(/Podium/.test(html) && /Overall/.test(html) && /Green/.test(html) && /Combo\+/.test(html), 'the card shows Podium with Overall and both flights');
   ok(NAMES.some(n => html.includes(esc(n))), 'winners are named in full');
   ok(!/NaN|undefined|\[object/.test(html), 'no NaN / undefined / [object] in the card'); }
 console.log(`1man_scenarios: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
