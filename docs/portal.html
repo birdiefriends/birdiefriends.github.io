@@ -3709,7 +3709,7 @@ body {
   </div>
 </div>
 <div class="bf-toast" id="bf-toast"></div>
-<script src="bf_engine.js?v=1.67.2"></script><!-- Dev-88 shared game engine; bump ?v= with BFEngine.ENGINE_VERSION -->
+<script src="bf_engine.js?v=1.68.0"></script><!-- Dev-88 shared game engine; bump ?v= with BFEngine.ENGINE_VERSION -->
 <script>
 // ══════════════════════════════════════════
 // CONFIG
@@ -11513,7 +11513,7 @@ function skGroups() {
     const mem = new Set((gr.members || []).map(lc));
     const gp = sides.filter((sd, si) => !used.has(si) && sd.some(n => mem.has(lc(n))));
     sides.forEach((sd, si) => { if (gp.includes(sd)) used.add(si); });
-    if (gp.length) out.push({ n: i + 1, pairs: gp, players: gp.reduce((a, q) => a.concat(q), []), start_hole: gr.start_hole || null, wave: gr.wave || null, tee_time: gr.tee_time || null, mode: set.mode || null });
+    if (gp.length) out.push({ n: i + 1, pairs: gp, players: gp.reduce((a, q) => a.concat(q), []), start_hole: skServerStart(gp.reduce((a, q) => a.concat(q), [])) || gr.start_hole || null, wave: gr.wave || null, tee_time: gr.tee_time || null, mode: set.mode || null });
   });
   const rest = sides.filter((sd, si) => !used.has(si));
   BFEngine.fourballGroups(rest, rest.length && _sk && liveOneBall(_sk.config) && rest.every(sd => sd.length === 1) ? (Number(set.group_size) || 3) : 2).forEach(g => out.push({ ...g, n: out.length + 1 }));
@@ -11668,10 +11668,29 @@ function skCoinPopupCheck() {
 // Where this group started, most trustworthy first: the hole the scorekeeper confirmed, then what the scores show, then the host's suggestion, then hole 1.
 // The host's plan is only a suggestion (people walk to a different tee); the scores and the scorekeeper are what happened.
 function skStoreStartKey() { return 'bf_sk_start_' + _sk.key; }
+// Where each group REALLY started, shared through the server so every phone, the coin-marker reminders and Close agree (v4.112.0).
+// { 'player lowercased': hole }. The scorer's "Change start" posts it; the Live panel and Close read it back.
+const _srvStarts = {};
+async function loadServerStarts(key) {
+  if (typeof _srvStarts === 'undefined') return {};
+  try { const r = await fetch(`${SCORECARD_API}/bfe/start-holes?event=${encodeURIComponent(key)}`); const d = await r.json(); if (d && d.starts) _srvStarts[key] = Object.assign({}, _srvStarts[key] || {}, d.starts); } catch (e) { /* offline: the plan and this phone's pick still work */ }
+  return _srvStarts[key] || {};
+}
+function skServerStart(players) {
+  const m = _sk && typeof _srvStarts !== 'undefined' ? _srvStarts[_sk.key] : null; if (!m) return null;
+  for (const n of (players || [])) { const h = Number(m[String(n).trim().toLowerCase()]); if (h >= 1 && h <= 18) return h; }
+  return null;
+}
+function skPostStart(g, h) {
+  if (!_sk) return; const key = _sk.key, names = (g.players || []).slice();
+  _srvStarts[key] = _srvStarts[key] || {}; names.forEach(n => { _srvStarts[key][String(n).trim().toLowerCase()] = h; });   // this phone sees it at once
+  try { fetch(`${SCORECARD_API}/bfe/start-holes`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event: key, hole: h, players: names }) }).catch(() => {}); } catch (e) { /* best effort */ }
+}
 function skStartOverride(g) {
   if (!_sk) return null;
   if (!_sk.start) { try { _sk.start = JSON.parse(localStorage.getItem(skStoreStartKey()) || '{}') || {}; } catch (e) { _sk.start = {}; } }
-  const v = Number(_sk.start[g.n]); return v >= 1 && v <= skMaxHole() ? v : null;
+  const v = Number(_sk.start[g.n]); if (v >= 1 && v <= skMaxHole()) return v;
+  const sv = skServerStart(g.players); return sv && sv <= skMaxHole() ? sv : null;
 }
 function skGroupScored(g) { return (g.players || []).some(n => (skCardOf(n) || []).some(v => v > 0)); }
 function skStartFor(g) {
@@ -11694,7 +11713,7 @@ function skAskStart(g) {
 function skPickStart(h) {
   if (!_sk) return; const g = skGroup();
   if (!_sk.start) skStartOverride(g);
-  _sk.start[g.n] = h; _sk.askStart = null;
+  _sk.start[g.n] = h; _sk.askStart = null; skPostStart(g, h);
   try { localStorage.setItem(skStoreStartKey(), JSON.stringify(_sk.start)); } catch (e) {}
   skGoFirstOpen(); renderLiveBanner();
 }
@@ -12180,6 +12199,7 @@ async function loadFourballLive(evt) {
     const res = await fetch(`${SCORECARD_API}/scorecards?event=${encodeURIComponent(key)}&input=strokes`);
     const data = await res.json();
     const cards = gcActiveCards(gid, latestScorecardPerPlayer(data.scorecards || []));
+    await loadServerStarts(key);
     await ensureVenueTeeInfoByName(csNormalizedVenueName(evt));
     const pars = csResolvePars(evt);
     try { if (_sk && _sk.key === key) { skMergeRemote(cards); skFlush(); } } catch (e) { console.warn('[Score] merge error:', e.message); }
@@ -18978,9 +18998,11 @@ function gcClearFlightAssign(gid) { delete gcFlightAssignAll()[gid]; gcFlightAss
 // so a run can wrap 18 to 1. null = everyone starts on 1 (tee times, no Groups published).
 function gatheringStartHoles(gid) {
   const set = gid != null && typeof _groupSets !== 'undefined' && _groupSets[gid] ? _groupSets[gid].published : null;
-  if (!set || set.mode !== 'shotgun' || !Array.isArray(set.groups)) return null;
   const out = {};
-  set.groups.forEach(g => { const h = Number(g.start_hole); if (h >= 1 && h <= 18) (g.members || []).forEach(n => { out[String(n).trim().toLowerCase()] = h; }); });
+  if (set && set.mode === 'shotgun' && Array.isArray(set.groups)) set.groups.forEach(g => { const h = Number(g.start_hole); if (h >= 1 && h <= 18) (g.members || []).forEach(n => { out[String(n).trim().toLowerCase()] = h; }); });
+  // Where the groups REALLY started (the scorer's "Change start") beats the plan.
+  const real = gid != null && typeof _srvStarts !== 'undefined' ? _srvStarts[gamesScoreKeyForGid(gid)] : null;
+  if (real) Object.keys(real).forEach(k => { const h = Number(real[k]); if (h >= 1 && h <= 18) out[k] = h; });
   return Object.keys(out).length ? out : null;
 }
 // A player the host took off the game (registration set to "No") must not count, even if someone in their group keyed scores for them.
@@ -19371,7 +19393,7 @@ function renderGatheringPayoutHtml(s, fbCfg, closeGid) {
       else if (b.mode === 'longest') h += `<div style="font-size:0.78rem">Every team lost one — longest survivor (to #${esc(b.longest_hole)}${b.longest_stroke ? `, stroke ${esc(b.longest_stroke)}` : ''}): ${b.winners.map(esc).join(', ')} — ${money(b.per_winner)}${b.winners.length > 1 ? ' each team' : ''}</div>`;
       else h += `<div style="font-size:0.78rem;color:var(--text-muted)">No answers recorded — ${money(b.given_back_each)} back to each player</div>`;
       const trank = t => t.won ? 0 : t.status === 'kept' ? 1 : t.status === 'lost' ? 2 : 3;
-      const tscore = t => (Number(t.hole) || 0) * 100 + (Number(t.stroke) || 0);
+      const tscore = t => (Number(t.played != null ? t.played : t.hole) || 0) * 100 + (Number(t.stroke) || 0);
       h += `<div style="margin-top:6px">${(b.teams || []).slice().sort((x, y) => trank(x) - trank(y) || tscore(y) - tscore(x) || x.team.localeCompare(y.team)).map(t => {
         const what = t.status === 'kept' ? 'Kept both' : t.status === 'lost' ? `Out on #${esc(t.hole)}${t.stroke ? `, stroke ${esc(t.stroke)}` : ''}${t.by && t.members.length > 1 ? ` (${esc(t.by)} lost it)` : ''}` : 'No answer';
         const col = t.status === 'none' ? 'var(--danger, #c0392b)' : 'var(--text-muted)';
@@ -19383,7 +19405,7 @@ function renderGatheringPayoutHtml(s, fbCfg, closeGid) {
     // Every player, not just the winners: kept it / lost it where / no answer (older results lack this list).
     if (b.by !== 'team' && Array.isArray(b.players) && b.players.length) {
       const rank = p => p.won ? 0 : p.status === 'kept' ? 1 : p.status === 'lost' ? 2 : 3;
-      const lostAt = p => (Number(p.hole) || 0) * 100 + (Number(p.stroke) || 0);
+      const lostAt = p => (Number(p.played != null ? p.played : p.hole) || 0) * 100 + (Number(p.stroke) || 0);
       const rows = b.players.slice().sort((x, y) => rank(x) - rank(y) || lostAt(y) - lostAt(x) || x.player.localeCompare(y.player));
       h += `<div style="margin-top:6px">${rows.map(p => {
         const what = p.status === 'kept' ? 'Kept it'
@@ -19668,6 +19690,19 @@ async function gcRemoveAdded(gid, player, hasCard) {
   } catch (e) { showToast('❌ ' + e.message, true); }
 }
 const _gcCtpKey = new Map();
+// Close sheet: the host sees where each group started (as the groups reported it, else the plan) and can correct one. Changing it posts to the server and recalculates.
+async function gcSetStart(gatheringId, gi) {
+  const set = _groupSets[gatheringId] && _groupSets[gatheringId].published, gr = set && set.groups && set.groups[gi];
+  const h = Number((document.getElementById('gc-start-' + gi) || {}).value);
+  if (!gr || !(h >= 1 && h <= 18)) { showToast('Pick a hole', true); return; }
+  const key = gamesScoreKeyForGid(gatheringId);
+  try {
+    const resp = await fetch(`${SCORECARD_API}/bfe/start-holes`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event: key, hole: h, players: gr.members || [] }) });
+    const d = await resp.json(); if (!d.ok) throw new Error(d.error || 'save failed');
+    _srvStarts[key] = _srvStarts[key] || {}; (gr.members || []).forEach(n => { _srvStarts[key][String(n).trim().toLowerCase()] = h; });
+    showToast('Group ' + (gi + 1) + ' started on #' + h); openGatheringCloseSheet(gatheringId);
+  } catch (e) { showToast('Could not save: ' + e.message, true); }
+}
 async function gcSetCtp(gatheringId, hole) {
   const who = (document.getElementById('gc-ctp-who-' + hole) || {}).value, key = _gcCtpKey.get(gatheringId);
   if (!key) { showToast('Reload the Close sheet first', true); return; }
@@ -19691,6 +19726,7 @@ async function openGatheringCloseSheet(gatheringId) {
   body.innerHTML = `<div style="text-align:center;color:var(--text-muted);font-size:0.85rem;padding:20px 0">Checking scorecards…</div>`;
   openModal('gathering-close-modal');
   try {
+    await loadServerStarts(gamesScoreKeyForGid(gatheringId));
     await ensureGroupSet(gatheringId); // start holes for shotgun MiserBall/Turkeys, even when closing the next day
     const key = gamesScoreKeyForGid(gatheringId); // v4.9.4 — event shadows score under the event's own name
     const _shadowRef = _eventShadowByGid.get(Number(gatheringId)) || null;
@@ -19732,6 +19768,19 @@ async function openGatheringCloseSheet(gatheringId) {
           <input id="gc-ctp-dist-${h}" type="number" inputmode="decimal" min="0" placeholder="ft" value="${ctpLeaders[h] && ctpLeaders[h].dist ? ctpLeaders[h].dist : ''}" style="height:34px;width:60px;border-radius:6px">
           <button class="btn btn-secondary btn-sm" style="padding:4px 12px" onclick="gcSetCtp(${gatheringId}, ${h})">Set</button></div>`).join('')}
         <div style="color:var(--text-muted)">The newest entry leads, so this puts your pick in front. Then 🔄 Refresh.</div></details>`;
+    }
+    let startFixHtml = '';
+    {
+      const pubSet = typeof _groupSets !== 'undefined' && _groupSets[gatheringId] ? _groupSets[gatheringId].published : null, realSt = (typeof _srvStarts !== 'undefined' && _srvStarts[gamesScoreKeyForGid(gatheringId)]) || {};
+      if (pubSet && pubSet.mode === 'shotgun' && (pubSet.groups || []).length) {
+        const lcn = x => String(x || '').trim().toLowerCase();
+        const rowsS = pubSet.groups.map((gr, gi) => { const mem = gr.members || [], real = mem.map(n => Number(realSt[lcn(n)])).find(v => v >= 1), cur = real || Number(gr.start_hole) || 0;
+          return `<div style="display:flex;align-items:center;gap:6px;padding:5px 0;flex-wrap:wrap"><span style="flex:1;min-width:150px"><b>Group ${gi + 1}</b> <span style="color:var(--text-muted)">${mem.map(m => escapeHtml(String(m).split(' ').slice(-1)[0])).join(', ')}</span>${real && real !== Number(gr.start_hole) ? ' <span style="color:#b8860b">· moved from #' + (gr.start_hole || '?') + '</span>' : ''}</span>
+            <select id="gc-start-${gi}" style="height:34px;border-radius:6px">${Array.from({ length: 18 }, (_, k) => `<option value="${k + 1}"${cur === k + 1 ? ' selected' : ''}>#${k + 1}</option>`).join('')}</select>
+            <button class="btn btn-secondary btn-sm" style="padding:4px 12px" onclick="gcSetStart(${gatheringId}, ${gi})">Set</button></div>`; }).join('');
+        startFixHtml = `<details style="font-size:0.8rem;margin-bottom:8px;border:1px solid var(--border);border-radius:10px;padding:8px 12px"><summary style="cursor:pointer;font-weight:700;display:flex;align-items:center;justify-content:space-between;gap:10px"><span>⛳ Where each group started</span><span class="btn btn-secondary btn-sm" style="padding:4px 12px;white-space:nowrap;flex:none">✏️ Check starts</span></summary>${rowsS}
+          <div style="color:var(--text-muted)">Turkeys and MiserBall count holes in the order each group played them, so this matters when a group started off the plan. After a change, the numbers recalculate.</div></details>`;
+      }
     }
     const allCards = latestScorecardPerPlayer(scData.scorecards || []);
     const cards = gcActiveCards(gatheringId, allCards);
@@ -19818,7 +19867,7 @@ async function openGatheringCloseSheet(gatheringId) {
     const bbOnlyHold = recon.bbMissing.length > 0 && cards.length && !recon.blocking;   // held only for the ball answers: the button points at them instead of sitting dead
     const closeBlocked = !cards.length || recon.blocking || (recon.bbMissing.length > 0 && !bbOnlyHold);
     body.innerHTML = `
-      ${statusLine}${spotsHtml}${flightWarn}${hcHtml}${ctpFixHtml}${bbHtml}${scratchHtml}${addedHtml}${strayHtml}${missingHtml}${removeHtml}${incompleteHtml}
+      ${statusLine}${spotsHtml}${flightWarn}${hcHtml}${ctpFixHtml}${startFixHtml}${bbHtml}${scratchHtml}${addedHtml}${strayHtml}${missingHtml}${removeHtml}${incompleteHtml}
       ${alreadyClosed ? `<div style="font-size:0.78rem;color:var(--text-muted);margin-bottom:6px">Already closed — saving again replaces the earlier result.</div>` : ''}
       ${(() => { const pzc = (config.game_configs || {}).podium, pzs = summary && summary.podium; return pzs ? tiebreakBannerHtml(pzs.ties, pzc && Array.isArray(pzc.tiebreak) ? pzc.tiebreak[0] : '', true, gatheringId, 'close', pzs.settled) : ''; })()}
       <div style="border-top:1px solid var(--border);padding-top:6px">${renderGatheringPayoutHtml(summary, undefined, gatheringId)}</div>

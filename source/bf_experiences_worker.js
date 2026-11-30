@@ -642,7 +642,7 @@
 const JOTFORM_API_KEY = 'dd0cb09a71eee7d0db3aa690e292660f';
 const JF_API = 'https://api.jotform.com';
 
-// <GAME_SCHEMAS:begin> GENERATED from bf_engine.js 1.67.2 by source/tests/sync_worker_schemas.mjs — do not edit by hand
+// <GAME_SCHEMAS:begin> GENERATED from bf_engine.js 1.68.0 by source/tests/sync_worker_schemas.mjs — do not edit by hand
 const GAME_SCHEMAS = {
   "cttp": {
     "label": "CTP",
@@ -1696,6 +1696,30 @@ export default {
       } catch (e) { return new Response(JSON.stringify({ error: String(e.message || e) }), { status: 500, headers: { 'Content-Type': 'application/json', ...corsHeaders } }); }
     }
 
+    // v4.112.0 — where each player's group REALLY started (a shotgun that went off from other holes than planned). The scorer's "Change start" used to live
+    // only on that phone, so Close, the Turkey run and the coin-marker reminders never knew. POST { event, hole, players: [names] } (anyone who is scoring),
+    // GET ?event=gathering:<id> -> { starts: { 'player lowercased': hole } }. The table creates itself, like the alerts table; nothing to migrate.
+    if (url.pathname === '/bfe/start-holes' && (request.method === 'POST' || request.method === 'GET')) {
+      const jr = (o, st) => new Response(JSON.stringify(o), { status: st || 200, headers: { 'Content-Type': 'application/json', ...corsHeaders } });
+      try {
+        await env.DB.prepare(`CREATE TABLE IF NOT EXISTS bfe_start_holes (event_name TEXT NOT NULL, player_lc TEXT NOT NULL, start_hole INTEGER NOT NULL, updated_at TEXT, PRIMARY KEY (event_name, player_lc))`).run();
+        if (request.method === 'GET') {
+          const ev = url.searchParams.get('event') || '';
+          if (!ev) return jr({ error: 'event is required' }, 400);
+          const { results } = await env.DB.prepare(`SELECT player_lc, start_hole FROM bfe_start_holes WHERE event_name = ?`).bind(ev).all();
+          const starts = {}; (results || []).forEach(r => { starts[r.player_lc] = r.start_hole; });
+          return jr({ ok: true, starts });
+        }
+        let body; try { body = await request.json(); } catch (e) { return jr({ error: 'Invalid JSON' }, 400); }
+        const ev = String((body && body.event) || '').trim(), hole = Number(body && body.hole), players = Array.isArray(body && body.players) ? body.players : [];
+        if (!ev || !(hole >= 1 && hole <= 18) || !players.length || players.length > 12) return jr({ error: 'event, hole (1-18) and players (1-12) are required' }, 400);
+        for (const nm of players) {
+          const lc = String(nm || '').trim().toLowerCase(); if (!lc) continue;
+          await env.DB.prepare(`INSERT INTO bfe_start_holes (event_name, player_lc, start_hole, updated_at) VALUES (?, ?, ?, datetime('now')) ON CONFLICT(event_name, player_lc) DO UPDATE SET start_hole = excluded.start_hole, updated_at = excluded.updated_at`).bind(ev, lc, hole).run();
+        }
+        return jr({ ok: true });
+      } catch (e) { return jr({ error: String(e && e.message || e) }, 500); }
+    }
     // GET /bfe/score-alerts?event=gathering:<id> — what the automatic alerts did for a round: sent, failed (and why), when.
     if (request.method === 'GET' && url.pathname === '/bfe/score-alerts') {
       try {

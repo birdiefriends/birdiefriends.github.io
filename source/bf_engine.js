@@ -26,7 +26,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  const ENGINE_VERSION = '1.67.2';
+  const ENGINE_VERSION = '1.68.0';
 
   const norm = s => String(s || '').trim().toLowerCase();
 
@@ -294,7 +294,7 @@
             ...(bbName ? { name: bbName } : {}),
             pot, mode: tMode, by: 'team', winners: tWin.map(u => u.label), per_winner: perT, given_back_each: gbEach,
             longest_hole: lw ? lw.hole : null, longest_stroke: lw ? lw.stroke : null,
-            teams: units.map(u => ({ team: u.label, members: u.members.slice(), status: u.status, hole: u.status === 'lost' ? u.hole : null, stroke: u.status === 'lost' ? u.stroke : null, by: u.status === 'lost' ? u.by : null, won: tWin.includes(u) })),
+            teams: units.map(u => ({ team: u.label, members: u.members.slice(), status: u.status, hole: u.status === 'lost' ? u.hole : null, ...(u.status === 'lost' ? { played: Math.floor(u.score / 100) } : {}), stroke: u.status === 'lost' ? u.stroke : null, by: u.status === 'lost' ? u.by : null, won: tWin.includes(u) })),
             players: units.flatMap(u => u.members.map(m => ({ player: m, status: u.status === 'lost' && ansBy.get(norm(m)) && !ansBy.get(norm(m)).kept ? 'lost' : u.status === 'lost' ? 'out' : u.status, hole: u.status === 'lost' ? u.hole : null, stroke: u.status === 'lost' ? u.stroke : null, won: tWin.includes(u) })))
           }, capped ? { capped: true, configured_pot: configuredPot } : {});
         }
@@ -336,6 +336,7 @@
           return { player: r.player, status,
             hole: status === 'lost' && a.lost_hole != null ? a.lost_hole : null,
             stroke: status === 'lost' && a.lost_stroke != null ? a.lost_stroke : null,
+            ...(status === 'lost' && a.lost_hole != null ? { played: bbPlayed(a) } : {}),   // holes PLAYED when it was lost (a group that started on 10 and lost it on 17 lasted 8), so lists order by survival, not hole number
             won: winners.includes(r.player) };
         });
         return Object.assign({
@@ -458,7 +459,9 @@
           const start = startOf(norm(u.members[0]));
           let run = [];
           const flush = () => {
-            if (run.length >= streak) turkeys.push({ player: u.label, members: u.members.slice(), from: run[0], to: run[run.length - 1], length: run.length, holes: run.slice() });
+            // One Turkey for every full set of `streak` birdies-or-better in a row: 3 in a row is one, 6 in a row is two (the host's rule, v4.112.0).
+            const full = Math.floor(run.length / streak);
+            for (let t = 0; t < full; t++) { const seg = run.slice(t * streak, (t + 1) * streak); turkeys.push({ player: u.label, members: u.members.slice(), from: seg[0], to: seg[seg.length - 1], length: seg.length, holes: seg }); }
             run = [];
           };
           for (let k = 0; k < len; k++) {
