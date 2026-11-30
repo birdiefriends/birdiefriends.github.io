@@ -142,3 +142,6 @@ Ask Brian the three open decisions first: (1) orphaned partner default (solo vs 
 - Games wizard: the Scramble has no Teams screen. `gamesFormScrambleFillFromRegs()` keeps the form list (and the saved snapshot) equal to registration: team of 1 = Yes players; teams of 2-4 = partner picks on a Gathering set for that size; otherwise the step says so. A short note on the Scramble screen explains it. Saved `teams_by` is always "players"; `hostSetTeamsFor` returns null (old host-built lists are ignored). Day-of fixes stay in Live Edit (Fix teams & groups).
 - Other pair games (BestBall, Alt Shot, Hi-Lo, Match Play) keep their pairs screens.
 - Runtime unchanged from v4.108.3 (gatheringRowWithLiveTeams reads registrations for team of 1; Live Edit as-played wins).
+
+## Known gaps parked for the D1 migration (2026-11-30)
+Membership duplicates, the unguarded inactivity sweep, name-keyed history, and the flights/handicap follow-ups are written up in `BF_Punchlist_D1_Migration.md`. v4.113.0 (flights as rule + roster) and v4.114.0 (duplicate-profile checks) are shipped.
