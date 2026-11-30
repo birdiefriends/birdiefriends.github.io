@@ -16408,6 +16408,59 @@ function ensureHistoryWeather(key, idx, evt) {
       }).catch(() => {});
   } catch (e) { /* weather is a keepsake, never an error */ }
 }
+// Scorecards in My History: sort by Groups (the plan, with a Group N header), Names (last name) or Score (low first). Groups is the default.
+let _histScoreCtx = null, _histScoreSort = 'groups';
+function historyScoreGroups() {
+  const c = _histScoreCtx, set = c && c.gid != null && typeof _groupSets !== 'undefined' && _groupSets[c.gid] ? _groupSets[c.gid].published : null;
+  return set && Array.isArray(set.groups) && set.groups.length ? set.groups : null;
+}
+function historyScoreRowHtml(s) {
+  const hasFullEntry = Array.isArray(s.holes) && s.holes.some(v => v != null);
+  const totalDisplay = s.total != null ? s.total : '–';
+  const splitDisplay = (s.front9 != null && s.back9 != null) ? ` <span style="font-weight:500;font-size:0.7rem">(${s.front9}/${s.back9})</span>` : '';
+  const teeDisplay = s.tee_box ? ` <span style="font-weight:400;font-size:0.68rem;opacity:0.75">· ${s.tee_box}</span>` : '';
+  return `
+    <div ${hasFullEntry ? `onclick="openScoreDetail(${s.id})"` : ''}
+      style="display:flex;justify-content:space-between;align-items:center;background:var(--green-light);
+        border-radius:10px;padding:8px 12px;margin-bottom:6px;${hasFullEntry ? 'cursor:pointer' : ''}">
+      <span style="font-size:0.82rem;font-weight:600;color:var(--green-dark)">🏌️ ${s.player}${teeDisplay}</span>
+      <span style="display:flex;align-items:center;gap:6px">
+        <span style="font-size:0.95rem;font-weight:800;color:var(--green-dark)">${totalDisplay}${splitDisplay}</span>
+        ${hasFullEntry ? `<span style="font-size:0.8rem;color:var(--green-dark)">›</span>` : ''}
+      </span>
+    </div>`;
+}
+function historyScoreListHtml() {
+  const c = _histScoreCtx; if (!c) return '';
+  const lc = x => String(x || '').trim().toLowerCase(), groups = historyScoreGroups();
+  const mode = _histScoreSort === 'groups' && !groups ? 'orig' : _histScoreSort;   // groups not loaded (or never made): keep the saved order until they arrive
+  const last = n => { const p = String(n || '').trim().split(/\s+/); return (p.length > 1 ? p[p.length - 1] : p[0] || '').toLowerCase(); };
+  const byName = (x, y) => last(x.player).localeCompare(last(y.player)) || lc(x.player).localeCompare(lc(y.player));
+  const chip = (id, label) => `<button type="button" onclick="historySetScoreSort('${id}')" style="border:1px solid ${mode === id ? 'var(--green-dark)' : 'var(--border)'};background:${mode === id ? 'var(--green-dark)' : 'transparent'};color:${mode === id ? '#fff' : 'var(--text-muted)'};border-radius:999px;padding:3px 12px;font:inherit;font-size:0.74rem;font-weight:700;cursor:pointer">${label}</button>`;
+  const bar = `<div style="display:flex;gap:6px;align-items:center;margin:0 0 8px"><span style="font-size:0.7rem;font-weight:700;color:var(--text-hint);text-transform:uppercase;letter-spacing:0.05em">Sort</span>${groups ? chip('groups', 'Groups') : ''}${chip('names', 'Names')}${chip('score', 'Score')}</div>`;
+  let body = '';
+  if (mode === 'groups') {
+    const used = new Set();
+    groups.forEach((g, gi) => {
+      const rows = (g.members || []).map(m => c.scores.find(s => lc(s.player) === lc(m))).filter(Boolean);
+      rows.forEach(r => used.add(r));
+      if (!rows.length) return;
+      const start = Number(g.start_hole) >= 1 ? ` · started on #${g.start_hole}` : '';
+      body += `<div style="font-size:0.7rem;font-weight:700;color:var(--text-muted);margin:8px 2px 4px">Group ${gi + 1}${start}</div>` + rows.map(historyScoreRowHtml).join('');
+    });
+    const rest = c.scores.filter(s => !used.has(s)).sort(byName);
+    if (rest.length) body += `<div style="font-size:0.7rem;font-weight:700;color:var(--text-muted);margin:8px 2px 4px">Not in a group</div>` + rest.map(historyScoreRowHtml).join('');
+  } else if (mode === 'orig') {
+    body = c.scores.map(historyScoreRowHtml).join('');
+  } else if (mode === 'score') {
+    body = c.scores.slice().sort((x, y) => (x.total == null) - (y.total == null) || (Number(x.total) - Number(y.total)) || byName(x, y)).map(historyScoreRowHtml).join('');
+  } else {
+    body = c.scores.slice().sort(byName).map(historyScoreRowHtml).join('');
+  }
+  return bar + body;
+}
+function historyRenderScores() { const el = document.getElementById('hist-score-block'); if (el) el.innerHTML = historyScoreListHtml(); }
+function historySetScoreSort(m) { _histScoreSort = m === 'names' || m === 'score' ? m : 'groups'; historyRenderScores(); }
 function openHistoryDetail(idx) {
   const key = _historyGroupsSorted[idx];
   if (!key) return;
@@ -16422,24 +16475,12 @@ function openHistoryDetail(idx) {
   const crewLine = crew.length
     ? `<div style="font-size:0.78rem;color:var(--text-muted);margin-bottom:10px">✅ ${crew.join(', ')}</div>`
     : '';
-  const scoreBlock = evtScores.length
-    ? `<div style="margin-bottom:10px">${evtScores.map(s => {
-        const hasFullEntry = Array.isArray(s.holes) && s.holes.some(v => v != null);
-        const totalDisplay = s.total != null ? s.total : '–';
-        const splitDisplay = (s.front9 != null && s.back9 != null) ? ` <span style="font-weight:500;font-size:0.7rem">(${s.front9}/${s.back9})</span>` : '';
-        const teeDisplay = s.tee_box ? ` <span style="font-weight:400;font-size:0.68rem;opacity:0.75">· ${s.tee_box}</span>` : '';
-        return `
-          <div ${hasFullEntry ? `onclick="openScoreDetail(${s.id})"` : ''}
-            style="display:flex;justify-content:space-between;align-items:center;background:var(--green-light);
-              border-radius:10px;padding:8px 12px;margin-bottom:6px;${hasFullEntry ? 'cursor:pointer' : ''}">
-            <span style="font-size:0.82rem;font-weight:600;color:var(--green-dark)">🏌️ ${s.player}${teeDisplay}</span>
-            <span style="display:flex;align-items:center;gap:6px">
-              <span style="font-size:0.95rem;font-weight:800;color:var(--green-dark)">${totalDisplay}${splitDisplay}</span>
-              ${hasFullEntry ? `<span style="font-size:0.8rem;color:var(--green-dark)">›</span>` : ''}
-            </span>
-          </div>`;
-      }).join('')}</div>`
-    : '';
+  const histGid = key.startsWith('gathering:') ? Number(key.slice('gathering:'.length)) : (groupEvt ? historyShadowGid(groupEvt) : null);
+  if (histGid != null && typeof ensureGroupSet === 'function' && !(typeof _groupSets !== 'undefined' && _groupSets[histGid] && _groupSets[histGid].published)) {
+    ensureGroupSet(histGid).then(() => { if (_currentHistoryDetailIdx === idx && typeof historyRenderScores === 'function') historyRenderScores(); }).catch(() => {});   // groups arrive a moment later: re-sort the list
+  }
+  _histScoreCtx = { key, gid: histGid, scores: evtScores };
+  const scoreBlock = evtScores.length ? `<div id="hist-score-block" style="margin-bottom:10px">${historyScoreListHtml()}</div>` : '';
   const photoBlock = evtPhotos.length
     ? `<div class="mh-scrap-grid">${evtPhotos.map((p, i) => {
         const tile = renderCardPhotoThumb(p, true);

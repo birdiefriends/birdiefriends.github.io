@@ -26,4 +26,5 @@ ok(src.includes("lowscore: r.lowscore, podium: r.podium, given_back: r.given_bac
 ok(!src.includes("? 'Returned' : gShort(id)"), "no earnings line is labelled 'Returned'");
 ok(src.includes("tab: '🏆 Podium'") && !src.includes("tab: '🏆 Prizes'") && src.includes("panels.splice(si + 1, 0, panels.splice(pi, 1)[0])"), 'results tab is Podium and sits right after Summary');
 ok(!src.includes("${r.tied ? 'T' : ''}${r.place}</span>${esc(r.player)}`, `${esc(r.total)}`)).join('');"), 'Podium tab lists only the placers, not every finisher');
+ok(src.includes('function historyScoreListHtml()') && src.includes("historySetScoreSort('${id}')") && src.includes('Group ${gi + 1}${start}') && src.includes("chip('names', 'Names')") && src.includes("chip('score', 'Score')"), 'My History scorecards: Groups (with Group N headers), Names and Score sorts');
 console.log(`solo_groups: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
