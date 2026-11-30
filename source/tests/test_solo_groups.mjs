@@ -22,4 +22,6 @@ ok(src.includes("const curLead = _ctpData[_ctpHole];") && !src.includes("already
 ok(src.includes('✏️ Fix a winner'), 'Fix a winner is a visible button, not subtle text');
 ok(src.includes('async function gcSetCtp(gatheringId, hole)') && src.includes('${ctpFixHtml}') && src.includes('Fix a winner'), 'the Close sheet lets the host set a Closest to the pin winner for any hole, from any registered player');
 ok(src.includes('No tee boxes on file.') && src.includes('${flightWarn}'), 'the Close sheet warns when Prizes flights have no tee data, instead of silently paying Overall only');
+ok(src.includes("lowscore: r.lowscore, podium: r.podium, given_back: r.given_back }));"), 'Who gets paid carries Prizes (podium) winnings, so they show as Prizes and not as Returned');
+ok(!src.includes("? 'Returned' : gShort(id)"), "no earnings line is labelled 'Returned'");
 console.log(`solo_groups: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

@@ -19190,7 +19190,7 @@ function renderGatheringPayoutHtml(s, fbCfg, closeGid) {
   if (s.lowscore) games.push(['lowscore', '🎯']);
   if (s.podium) games.push(['podium', '🏆']);
   const byName = new Map();
-  (s.payouts || []).forEach(r => byName.set(norm(r.player), { player: r.player, total: Number(r.total) || 0, skins: r.skins, cttp: r.cttp, birdieball: r.birdieball, birdiepay: r.birdiepay, turkeys: r.turkeys, fourball: r.fourball, altshot: r.altshot, scramble: r.scramble, hilo: r.hilo, matchplay: r.matchplay, lowscore: r.lowscore, given_back: r.given_back }));
+  (s.payouts || []).forEach(r => byName.set(norm(r.player), { player: r.player, total: Number(r.total) || 0, skins: r.skins, cttp: r.cttp, birdieball: r.birdieball, birdiepay: r.birdiepay, turkeys: r.turkeys, fourball: r.fourball, altshot: r.altshot, scramble: r.scramble, hilo: r.hilo, matchplay: r.matchplay, lowscore: r.lowscore, podium: r.podium, given_back: r.given_back }));
   if (hasRank) {
     (rk.gross || []).forEach(r => { const e = byName.get(norm(r.player)) || { player: r.player, total: 0 }; e.gross = r.total; e.strokes = r.strokes; byName.set(norm(r.player), e); });
     (rk.net || []).forEach(r => { const e = byName.get(norm(r.player)) || { player: r.player, total: 0 }; e.net = r.total; byName.set(norm(r.player), e); });
@@ -19312,7 +19312,7 @@ function renderGatheringPayoutHtml(s, fbCfg, closeGid) {
   full += modes.map(([m]) => `<div data-gp-sort="${m}" style="overflow-x:auto;${m === defMode ? '' : 'display:none'}">${matrix(m, m === 'gross' ? 'gross' : 'net')}</div>`).join('');
   {
     const gIcon = id => id === 'other' ? '↩' : ((games.find(g => g[0] === id) || [])[1] || '');
-    const gName = id => id === 'other' ? 'Returned' : gShort(id);
+    const gName = id => id === 'other' ? 'Other' : gShort(id);
     const payRows = [...payWhole.values()].filter(x => x.amt > 0).sort((x, y) => y.amt - x.amt || String(x.player).localeCompare(String(y.player)));
     const paid = payRows.reduce((t, x) => t + x.amt, 0), host = Math.round(Number(s.unallocated) || 0), pot = (Number(s.players_count) || 0) * (Number(ante) || 0);
     const potOk = pot > 0 && paid + host === pot;
