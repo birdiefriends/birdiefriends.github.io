@@ -143,5 +143,29 @@ Ask Brian the three open decisions first: (1) orphaned partner default (solo vs 
 - Other pair games (BestBall, Alt Shot, Hi-Lo, Match Play) keep their pairs screens.
 - Runtime unchanged from v4.108.3 (gatheringRowWithLiveTeams reads registrations for team of 1; Live Edit as-played wins).
 
+## v4.109.1 – v4.110.2 — 1Man game-day prep (2026-11-19 – 11-27)
+- v4.109.1 Live panel groups a field of solos three to a group when Groups aren't published; v4.109.2 test mode previews the Live panel on the host's unpublished draft; v4.109.3 Live panel starts a group on its planned hole, Change start one tap away.
+- v4.109.4 saving games no longer waits on registrations; v4.109.5 team-of-1 Scramble saves as [name]; v4.109.6 coin-marker "Got it" expires after 12 h; v4.109.7/.8 full names for solo players, leaderboard chips wrap.
+- v4.110.0 / engine 1.67.0: Prizes priced in dollars are fixed (a no-show no longer shrinks them); 1Man scenario + fuzz tests. v4.110.1 / engine 1.67.1: host's recorded playoff (tie_order) and tiebreak settings reach the Close payout. v4.110.2 money step shows the fixed Prizes total exactly.
+
+## v4.111.0 – v4.111.7 — after the 1Man (2026-11-29/30): Close sheet and Podium
+- v4.111.0 Playing groups "Reset groups & clear published". v4.111.1 published Groups sheet shows each player's tee. v4.111.2 Close sheet loads tee boxes before computing; host can fix a Closest-to-the-pin winner (CTP name can be put back). v4.111.3 paste tees for everyone plus a players x flights matrix.
+- v4.111.5 Fix a winner is a visible button; v4.111.6 Prizes winnings show as "Prizes" in Who gets paid (were lumped as Returned); framing rule: winnings are always earnings (Podium, CTP, MiserBall).
+- v4.111.7 results tab renamed **Podium**, placed after Summary, lists only the placers.
+
+## v4.112.0 – v4.112.4 — real start holes (frost-delay shotgun) and the Close fix dialogs
+- v4.112.0: **Change Start** (live scorer) is saved on the server (`POST /bfe/start-holes`, table `bfe_start_holes`), not just localStorage. `gatheringStartHoles(gid)` = published plan overlaid by server starts. Used by Close, Turkeys, MiserBall order and coin-marker reminders. Turkeys: runs counted in play order from the real start hole wrapping 18 to 1; one Turkey per full set of `streak` birdie-or-better holes (6 in a row = 2). Worker change.
+- v4.112.1 My History scorecards sort by Groups (Group N headers), Names or Score. v4.112.2 MiserBall rows show holes played ("Lost it on #7 (9th hole played)"). v4.112.3 Close always reads Groups fresh (`ensureGroupSet(gid, true)`; a stale cached set had used the plan start). v4.112.4 both Close-sheet fix dialogs auto-save on pick, recalc in place (`gcRecalcSoon`/`gcRecalcKeep`), readable layout.
+- Verified read-only against live data: the stored 1Man result matches a fresh recompute; money balances. Brian chose NOT to re-pay Jordan's second Turkey (already paid), the engine is fixed for future games.
+
+## v4.113.0 — flights are a rule plus a roster (engine 1.69.0, Worker change)
+- Flight (competitive bucket) and Tee (where to play) are separate. Flight = `{id,name,tees?,players?,rule?}`; rule `tee` (default) | `age` {min,max} | `pick`. `flightOfPlayer` precedence: '@flightid' override, then named `players` (any flight), then tee match. `BFEngine.flightForAge`.
+- Podium form: "Based on" Tee box / Age / Hand-pick per flight. Close sheet: 🚩 Flights bar and **Assign flights** sheet (`openFlightAssignSheet`): per player tee, flight picker, and an age box when a flight is age-based. Picking saves at once to `POST /bfe/gathering-games/:id/flights` (host only, not while closed). **Ages are never stored or sent**, only the flight (Brian: keep personal data to Name and Cell). Old browser-only placements migrate to the server once (`gcMigrateLocalFlights`).
+- Root cause it fixes: the 1Man's "Combo+" flight matched no tee box (Groups had Combo and Gold). Test reproduces it and the repair. Not changed: the 1Man's saved config.
+
+## v4.114.0 — no duplicate member profiles
+- `bfDupCandidates(members, first, last, cell)`: same cell, same name, nickname, Mike/Michael-style variants (`BF_NICKS`), typos (allowance grows with name length), swapped names; inactive members included. Join checks a fresh roster (`bfFreshMembers`) before posting: same cell/name shows "That's me" (signs in and reactivates), similar names ask with "I'm someone different". Host new-member box and add-player use it too. Client-side only.
+- Investigation (see `BF_Punchlist_D1_Migration.md`): the daily inactivity sweep is unguarded (runs for Guests, after a failed Gatherings load, on filtered feeds), ignores join date and scorecards; restore is silent best-effort. 11 of 24 1Man players were missing from the Active picker. All of it is parked for the D1 migration.
+
 ## Known gaps parked for the D1 migration (2026-11-30)
 Membership duplicates, the unguarded inactivity sweep, name-keyed history, and the flights/handicap follow-ups are written up in `BF_Punchlist_D1_Migration.md`. v4.113.0 (flights as rule + roster) and v4.114.0 (duplicate-profile checks) are shipped.
