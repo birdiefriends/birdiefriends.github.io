@@ -3709,7 +3709,7 @@ body {
   </div>
 </div>
 <div class="bf-toast" id="bf-toast"></div>
-<script src="bf_engine.js?v=1.68.0"></script><!-- Dev-88 shared game engine; bump ?v= with BFEngine.ENGINE_VERSION -->
+<script src="bf_engine.js?v=1.69.0"></script><!-- Dev-88 shared game engine; bump ?v= with BFEngine.ENGINE_VERSION -->
 <script>
 // ══════════════════════════════════════════
 // CONFIG
@@ -18995,6 +18995,7 @@ function gatheringTeesByPlayer(gid) {
   return out.size ? out : null;
 }
 // Flights the host placed players in by hand: { gid: { 'name lowercased': 'flightId' } }, kept on this phone. Used when the Groups carry no tee for someone (e.g. the Groups were rebuilt) so a flight comes up empty.
+const _gcFlights = new Map(), _gcFlightRoster = new Map();
 let _gcFlightAssign = null;
 function gcFlightAssignAll() {
   if (!_gcFlightAssign) { try { _gcFlightAssign = JSON.parse(localStorage.getItem('bf_gc_flight_assign') || '{}') || {}; } catch (e) { _gcFlightAssign = {}; } }
@@ -19002,11 +19003,56 @@ function gcFlightAssignAll() {
 }
 function gcFlightAssignFor(gid) { const m = gid != null ? gcFlightAssignAll()[gid] : null; return m && Object.keys(m).length ? m : null; }
 function gcFlightAssignSave() { try { localStorage.setItem('bf_gc_flight_assign', JSON.stringify(gcFlightAssignAll())); } catch (e) { /* in-memory only */ } }
-function gcAssignFlight(gid, flightId, names) {
-  const all = gcFlightAssignAll(), m = all[gid] || (all[gid] = {});
-  (names || []).forEach(n => String(n).split(' & ').forEach(part => { const k = part.trim().toLowerCase(); if (k) m[k] = String(flightId).trim().toLowerCase(); }));
-  gcFlightAssignSave();
-  openGatheringCloseSheet(gid);
+// The roster sheet: every player with their tee, an age box when a flight is age-based, and the flight. Picking saves at once. Ages are only used to
+// choose the flight in this moment: they are not sent anywhere and not stored.
+function openFlightAssignSheet(gid) {
+  gid = Number(gid); const fl = _gcFlights.get(gid) || []; if (!fl.length) { showToast('This game has no flights', true); return; }
+  let names = _gcFlightRoster.get(gid) || (typeof gatheringRegData !== 'undefined' ? gatheringRegData : []).filter(r => Number(r.gatheringId) === gid && r.status === 'Yes').map(r => r.player);
+  names = [...new Set(names)].filter(Boolean).sort((a, b) => a.localeCompare(b));
+  const esc = v => escapeHtml(String(v ?? '')), teeMap = gatheringTeesByPlayer(gid), hasAge = fl.some(f => f.rule && f.rule.type === 'age');
+  const teeOf = n => { const t = teeMap && teeMap.get ? teeMap.get(String(n).trim().toLowerCase()) : ''; return t && String(t).charAt(0) !== '@' ? String(t).replace(/^t:/, '') : ''; };
+  const rows = names.map((n, i) => { const cur = BFEngine.flightOfPlayer(fl, n, teeMap), tee = teeOf(n);
+    return `<div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid rgba(0,0,0,0.06)">
+      <span style="flex:1;min-width:0;line-height:1.25"><b style="font-size:0.88rem">${esc(n)}</b>${tee ? ` <span style="font-size:0.72rem;color:var(--text-muted)">· ${esc(tee)}</span>` : ''}</span>
+      ${hasAge ? `<input id="fa-age-${i}" type="number" inputmode="numeric" min="1" max="120" placeholder="age" onchange="flightAssignAge(${gid}, ${i})" style="width:62px;height:36px;border-radius:6px;border:1px solid var(--border);padding:0 6px">` : ''}
+      <select id="fa-sel-${i}" onchange="flightAssignPick(${gid}, ${i})" style="height:36px;border-radius:6px;max-width:130px;${cur ? '' : 'border-color:#c0392b;color:#c0392b'}"><option value="">${cur ? '— auto (tee) —' : 'Not in a flight'}</option>${fl.map(f => `<option value="${esc(f.id)}"${cur === f.id ? ' selected' : ''}>${esc(f.name)}</option>`).join('')}</select>
+      <span id="fa-ok-${i}" style="font-size:0.7rem;min-width:46px"></span></div>`; }).join('');
+  window._faNames = names;
+  openHostSheet('🚩 Assign flights', `<div style="padding:0 16px 8px"><div style="font-size:0.8rem;color:var(--text-muted);margin-bottom:6px;line-height:1.45">Pick a flight for each player and it saves at once. ${hasAge ? 'Type a player\'s age and the flight is chosen for you; <b>ages are never saved</b>, only the flight. ' : ''}A player placed here stays in that flight even if their tee box says otherwise.</div>${rows || '<div style="color:var(--text-muted)">No players yet.</div>'}</div>`);
+}
+async function flightAssignPick(gid, i) {
+  const name = (window._faNames || [])[i], sel = document.getElementById('fa-sel-' + i), mk = document.getElementById('fa-ok-' + i); if (!name || !sel) return;
+  if (mk) { mk.textContent = 'Saving…'; mk.style.color = 'var(--text-muted)'; }
+  try { await gcPostFlights(gid, { [name]: sel.value || null }); if (mk) { mk.textContent = '✓ Saved'; mk.style.color = 'var(--green-dark, #1a7f4b)'; } sel.style.borderColor = ''; sel.style.color = '';
+    const cm = document.getElementById('gathering-close-modal'); if (cm && cm.classList.contains('open')) gcRecalcSoon(gid);
+  } catch (e) { if (mk) { mk.textContent = 'Not saved'; mk.style.color = '#c0392b'; } showToast('Could not save: ' + e.message, true); }
+}
+function flightAssignAge(gid, i) {
+  const fl = _gcFlights.get(Number(gid)) || [], age = (document.getElementById('fa-age-' + i) || {}).value, id = BFEngine.flightForAge(fl, age), sel = document.getElementById('fa-sel-' + i);
+  if (!age) return; if (!id) { showToast('That age does not fit exactly one flight', true); return; }
+  if (sel) { sel.value = id; flightAssignPick(gid, i); }
+}
+// Placing players in flights is saved on the SERVER with the games config (flight.players), so any device and a re-close see the same flights.
+async function gcPostFlights(gid, assign) {
+  const resp = await fetch(`${BFE_API}/bfe/gathering-games/${gid}/flights`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ host_id: currentPlayer, assign }) });
+  const d = await resp.json(); if (!d.ok) throw new Error(d.error || 'could not save');
+  _gcFlights.set(Number(gid), d.flights); return d;
+}
+async function gcAssignFlight(gid, flightId, names) {
+  const assign = {}; (names || []).forEach(n => String(n).split(' & ').forEach(part => { const k = part.trim(); if (k) assign[k] = String(flightId).trim().toLowerCase(); }));
+  try { await gcPostFlights(gid, assign); openGatheringCloseSheet(gid); } catch (e) { showToast('Could not save: ' + e.message, true); }
+}
+// One-time: placements made on THIS device before flights lived on the server ('@flight' entries kept in this browser) move to the server, then are cleared here.
+async function gcMigrateLocalFlights(gid, flights) {
+  try {
+    const m = gcFlightAssignFor(gid); if (!m) return;
+    const assign = {}, keep = {}; Object.keys(m).forEach(k => { const v = String(m[k]); if (v.indexOf('t:') === 0) keep[k] = v; else if ((flights || []).some(f => String(f.id).toLowerCase() === v.toLowerCase())) assign[k] = v.toLowerCase(); else keep[k] = v; });
+    if (!Object.keys(assign).length) return;
+    const nameOf = lc => { const r = (typeof gatheringRegData !== 'undefined' ? gatheringRegData : []).find(x => String(x.player || '').trim().toLowerCase() === lc); return r ? r.player : lc.replace(/\b\w/g, c => c.toUpperCase()); };
+    const out = {}; Object.keys(assign).forEach(k => { out[nameOf(k)] = assign[k]; });
+    await gcPostFlights(gid, out);
+    const all = gcFlightAssignAll(); if (Object.keys(keep).length) all[gid] = keep; else delete all[gid]; gcFlightAssignSave();
+  } catch (e) { /* closed round or offline: leave them here, nothing is lost */ }
 }
 // Paste "Name - Tee" lines (dash, en dash, colon or tab). Names match the Overall board: exact, else a unique first-name, last-name or initial match. Stored as tee names, so the engine's own tee-to-flight rule decides the flight.
 function gcParseTeeList(text, names) {
@@ -19807,6 +19853,8 @@ async function openGatheringCloseSheet(gatheringId) {
     if (!g && String(config.host_id || '').trim().toLowerCase() !== String(currentPlayer || '').trim().toLowerCase()) {
       throw new Error('Only the host can close this Gathering');
     }
+    // Flights placed by hand on this phone before they lived on the server move over once, so every device sees them.
+    { const pzt = ((config.game_configs || {}).podium || {}).table; if (pzt && (pzt.flights || []).length && config.status !== 'closed') { await gcMigrateLocalFlights(gatheringId, pzt.flights); const fl2 = _gcFlights.get(Number(gatheringId)); if (fl2) pzt.flights = fl2; } else if (pzt && (pzt.flights || []).length) _gcFlights.set(Number(gatheringId), pzt.flights); }
     // CTP leaders — same loadCtpData read (D1 for Gatherings) + "most recent
     // claim leads" rule the Live Panel board uses, so the payout matches what
     // players saw live.
@@ -19876,8 +19924,19 @@ async function openGatheringCloseSheet(gatheringId) {
       : '';
     // Podium flights are made from each player's tee box (the published Groups). With no tee data the flights come out empty and only Overall pays, so say so before the host closes.
     const pzTbl = ((config.game_configs || {}).podium || {}).table, teeMap = gatheringTeesByPlayer(gatheringId);
-    const flightWarn = pzTbl && (pzTbl.flights || []).length && !teeMap
+    const flightWarn = pzTbl && (pzTbl.flights || []).some(f => !f.rule || f.rule.type === 'tee') && !teeMap
       ? `<div style="background:rgba(192,57,43,0.08);border:1px solid rgba(192,57,43,0.3);border-radius:10px;padding:8px 12px;font-size:0.78rem;margin-bottom:8px">⛳ <b>No tee boxes on file.</b> Podium flights (${pzTbl.flights.map(f => esc(f.name)).join(', ')}) are built from the tee box each player was given in the published Groups, so right now only Overall can pay. Publish the Groups with tee boxes, then 🔄 Refresh.</div>` : '';
+    // Flights at a glance + the roster sheet where the host places players (by tee box, age or by hand). Ages are typed there and never saved.
+    const flightsBar = (() => {
+      const fl = (pzTbl && pzTbl.flights) || []; if (!fl.length) return '';
+      const roster = [...new Set((allCards || []).map(c => c.player).concat(registered || []))].filter(Boolean);
+      _gcFlightRoster.set(Number(gatheringId), roster); _gcFlights.set(Number(gatheringId), fl);
+      const cnt = {}; let none = 0;
+      roster.forEach(n => { const id = BFEngine.flightOfPlayer(fl, n, teeMap); if (id) cnt[id] = (cnt[id] || 0) + 1; else none++; });
+      return `<div style="border:1px solid ${none ? 'rgba(192,57,43,0.4)' : 'var(--border)'};background:${none ? 'rgba(192,57,43,0.06)' : 'transparent'};border-radius:10px;padding:8px 12px;font-size:0.8rem;margin-bottom:8px">
+        <div style="font-weight:700;line-height:1.4">🚩 Flights <span style="font-weight:400;color:var(--text-muted)">${fl.map(f => esc(f.name) + ' ' + (cnt[f.id] || 0)).join(' · ')}${none ? ` · <b style="color:#c0392b">${none} not in a flight</b>` : ''}</span></div>
+        <button type="button" class="btn btn-secondary btn-sm" style="width:100%;margin-top:6px" onclick="openFlightAssignSheet(${gatheringId})">👥 Assign flights</button></div>`;
+    })();
     const alreadyClosed = config.status === 'closed';
     const spotsHtml = openSpots.length
       ? `<div style="background:rgba(192,57,43,0.08);border:1px solid rgba(192,57,43,0.3);border-radius:10px;padding:8px 12px;font-size:0.78rem;margin-bottom:8px">
@@ -19923,7 +19982,7 @@ async function openGatheringCloseSheet(gatheringId) {
     const bbOnlyHold = recon.bbMissing.length > 0 && cards.length && !recon.blocking;   // held only for the ball answers: the button points at them instead of sitting dead
     const closeBlocked = !cards.length || recon.blocking || (recon.bbMissing.length > 0 && !bbOnlyHold);
     body.innerHTML = `
-      ${statusLine}${spotsHtml}${flightWarn}${hcHtml}${ctpFixHtml}${startFixHtml}${bbHtml}${scratchHtml}${addedHtml}${strayHtml}${missingHtml}${removeHtml}${incompleteHtml}
+      ${statusLine}${spotsHtml}${flightWarn}${flightsBar}${hcHtml}${ctpFixHtml}${startFixHtml}${bbHtml}${scratchHtml}${addedHtml}${strayHtml}${missingHtml}${removeHtml}${incompleteHtml}
       ${alreadyClosed ? `<div style="font-size:0.78rem;color:var(--text-muted);margin-bottom:6px">Already closed — saving again replaces the earlier result.</div>` : ''}
       ${(() => { const pzc = (config.game_configs || {}).podium, pzs = summary && summary.podium; return pzs ? tiebreakBannerHtml(pzs.ties, pzc && Array.isArray(pzc.tiebreak) ? pzc.tiebreak[0] : '', true, gatheringId, 'close', pzs.settled) : ''; })()}
       <div style="border-top:1px solid var(--border);padding-top:6px">${renderGatheringPayoutHtml(summary, undefined, gatheringId)}</div>
@@ -23201,6 +23260,8 @@ function pzPreset(kind) {
   else { t.flights = fl; t.prizes = [{ scope: 'overall', place: 1, amount: D(40) }, { scope: 'f1', place: 1, amount: D(20) }, { scope: 'f1', place: 2, amount: D(10) }, { scope: 'f2', place: 1, amount: D(20) }, { scope: 'f2', place: 2, amount: D(10) }]; }
   pzRefresh();
 }
+function pzFlightRule(i, type) { const f = pzTable().flights[i]; if (!f) return; if (type === 'tee') delete f.rule; else f.rule = type === 'age' ? { type: 'age', ...(f.rule && f.rule.type === 'age' ? f.rule : {}) } : { type: 'pick' }; _gamesFormTouched.add('podium'); pzRefresh(); }
+function pzFlightAge(i, k, v) { const f = pzTable().flights[i]; if (!f) return; f.rule = f.rule && f.rule.type === 'age' ? f.rule : { type: 'age' }; const n = parseInt(v, 10); if (n >= 1 && n <= 120) f.rule[k] = n; else delete f.rule[k]; _gamesFormTouched.add('podium'); }
 function pzFlightName(i, v) { const f = pzTable().flights[i]; if (f) f.name = String(v).slice(0, 24); }
 // Tee boxes a flight can take: the standard ones, plus any custom tee (Combo, Seniors...) already used in a flight or typed into the Playing groups.
 function pzTeeChoices() {
@@ -23254,8 +23315,12 @@ function gatheringGamesPodiumSectionHtml() {
   const scopeBox = (scope, title, extra) => `<div style="background:#fff;border:1px solid var(--border);border-radius:12px;padding:10px 12px;margin-bottom:8px"><div style="font-weight:700;margin-bottom:4px">${title}</div>${extra || ''}${prizeRows(scope)}
     ${t.prizes.filter(x => x.scope === scope).length < 5 ? `<button type="button" class="btn btn-ghost btn-sm" style="min-height:40px" onclick="pzAddPlace('${scope}')">➕ Add a place</button>` : ''}</div>`;
   const flightExtra = (f, i) => `<div style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><input type="text" value="${esc(f.name)}" maxlength="24" oninput="pzFlightName(${i},this.value)" style="flex:1;${inp}"><button type="button" onclick="pzRemoveFlight(${i})" style="min-height:38px;padding:0 10px;border:1px solid var(--border);border-radius:8px;background:#fff;color:var(--text-muted);font-size:0.78rem">Remove flight</button></div>
-    <div style="font-size:0.74rem;color:var(--text-muted);margin-bottom:4px">Players on these tee boxes (set in Playing groups) are in this flight:</div>
-    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px">${pzTeeChoices().map(x => `<button type="button" class="seg-btn${f.tees.includes(x) ? ' seg-btn-active' : ''}" style="min-height:36px;padding:0 10px;border:1.5px solid var(--border);border-radius:10px;font-size:0.84rem" onclick="pzFlightTee(${i},this.dataset.t)" data-t="${esc(x)}">${esc(x)}</button>`).join('')}<button type="button" class="seg-btn" style="min-height:36px;padding:0 10px;border:1.5px solid var(--border);border-radius:10px;font-size:0.84rem" onclick="pzFlightTeeOther(${i})">Other…</button></div>`;
+    <div style="font-size:0.74rem;color:var(--text-muted);margin-bottom:4px">Who is in this flight?</div>
+    <div style="display:flex;gap:6px;margin-bottom:8px">${[['tee', 'Tee box'], ['age', 'Age'], ['pick', 'Hand-pick']].map(([k, l]) => { const on = ((f.rule && f.rule.type) || 'tee') === k; return `<button type="button" class="seg-btn${on ? ' seg-btn-active' : ''}" style="flex:1;min-height:38px;border:1.5px solid ${on ? 'var(--green-dark)' : 'var(--border)'};border-radius:10px;font-size:0.84rem;font-weight:700" onclick="pzFlightRule(${i},'${k}')">${l}</button>`; }).join('')}</div>
+    ${((f.rule && f.rule.type) || 'tee') === 'age' ? `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px;font-size:0.84rem">Ages <input type="number" inputmode="numeric" min="1" max="120" placeholder="from" value="${f.rule.min || ''}" oninput="pzFlightAge(${i},'min',this.value)" style="width:72px;${inp}"> to <input type="number" inputmode="numeric" min="1" max="120" placeholder="to" value="${f.rule.max || ''}" oninput="pzFlightAge(${i},'max',this.value)" style="width:72px;${inp}"><span style="font-size:0.72rem;color:var(--text-muted)">leave one blank for "and over" / "and under". You type each player's age once at Assign flights; ages are never saved, only the flight.</span></div>`
+      : ((f.rule && f.rule.type) || 'tee') === 'pick' ? `<div style="font-size:0.78rem;color:var(--text-muted);margin-bottom:6px">You place each player yourself, at 👥 Assign flights (Close &amp; Calculate).</div>`
+      : `<div style="font-size:0.74rem;color:var(--text-muted);margin-bottom:4px">Players on these tee boxes (set in Playing groups) are in this flight:</div>`}
+    <div style="display:${((f.rule && f.rule.type) || 'tee') === 'tee' ? 'flex' : 'none'};flex-wrap:wrap;gap:6px;margin-bottom:6px">${pzTeeChoices().map(x => `<button type="button" class="seg-btn${f.tees.includes(x) ? ' seg-btn-active' : ''}" style="min-height:36px;padding:0 10px;border:1.5px solid var(--border);border-radius:10px;font-size:0.84rem" onclick="pzFlightTee(${i},this.dataset.t)" data-t="${esc(x)}">${esc(x)}</button>`).join('')}<button type="button" class="seg-btn" style="min-height:36px;padding:0 10px;border:1.5px solid var(--border);border-radius:10px;font-size:0.84rem" onclick="pzFlightTeeOther(${i})">Other…</button></div>`;
   const srcs = pzSources(), cur = srcs.some(([k]) => k === c.rank_by) ? c.rank_by : 'auto';
   const net = c.basis === 'net';
   return `<div class="host-form-field" id="games-form-podium-field">
@@ -23293,7 +23358,7 @@ function pzResultsHtml(f, label, line, money, esc, closeGid) {
     });
   });
   if ((f.unflighted || []).length) {
-    h += `<div style="font-size:0.74rem;color:#b8860b;margin-top:6px">Not in a flight (no tee box set): ${f.unflighted.map(esc).join(', ')}. They can still win Overall.</div>`;
+    h += `<div style="font-size:0.74rem;color:#b8860b;margin-top:6px">Not in a flight: ${f.unflighted.map(esc).join(', ')}. They can still win Overall.${closeGid != null ? ` <button type="button" class="btn btn-primary btn-sm" style="padding:4px 12px;margin-left:4px" onclick="openFlightAssignSheet(${Number(closeGid)})">👥 Assign flights</button>` : ''}</div>`;
     // v4.111.2: at Close & Calculate (closeGid set) the host can place them in a flight right here; the podium and payouts recalculate.
     const fl = (f.scopes || []).filter(sc => sc.id !== 'overall');
     if (closeGid != null && fl.length) {
@@ -24326,9 +24391,10 @@ async function submitGatheringGames(gatheringId) {
   if (games.includes('podium')) {
     const c = _gamesFormPrizes;
     if (!(c.dollar_per_player > 0)) { bad('money', 'Prizes: $ per player must be greater than 0'); return; }
-    if (c.table.flights.some(f => !f.tees.length)) { bad('podium', 'Prizes: pick at least one tee box for each flight'); return; }
+    if (c.table.flights.some(f => (!f.rule || f.rule.type === 'tee') && !(f.tees || []).length)) { bad('podium', 'Prizes: pick at least one tee box for each tee-box flight'); return; }
+    if (c.table.flights.some(f => f.rule && f.rule.type === 'age' && f.rule.min == null && f.rule.max == null)) { bad('podium', 'Prizes: give each age flight a from age, a to age, or both'); return; }
     const pz = { dollar_per_player: c.dollar_per_player, rank_by: c.rank_by, basis: c.basis === 'net' ? 'net' : 'gross', ...(String(c.tiebreak || '').trim() ? { tiebreak: [String(c.tiebreak).trim().slice(0, 80)] } : {}), ...(c.tiebreak_flights && (c.table.flights || []).length ? { tiebreak_flights: true } : {}), ...(c.tie_order ? { tie_order: c.tie_order } : {}),
-      table: { flights: c.table.flights.map(f => ({ id: f.id, name: String(f.name || '').trim() || f.id, tees: f.tees })), prizes: c.table.prizes.filter(x => x.amount > 0 || x.pct > 0) } };
+      table: { flights: c.table.flights.map(f => ({ id: f.id, name: String(f.name || '').trim() || f.id, tees: f.tees || [], ...(f.players && f.players.length ? { players: f.players } : {}), ...(f.rule && f.rule.type !== 'tee' ? { rule: f.rule } : {}) })), prizes: c.table.prizes.filter(x => x.amount > 0 || x.pct > 0) } };
     const v = BFEngine.validateGameConfig('podium', pz);
     if (!v.ok) { bad('podium', v.errors[0]); return; }
     game_configs = Object.assign(game_configs || {}, { podium: BFEngine.cleanGameConfig('podium', pz) });

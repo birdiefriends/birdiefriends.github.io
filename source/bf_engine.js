@@ -26,7 +26,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  const ENGINE_VERSION = '1.68.0';
+  const ENGINE_VERSION = '1.69.0';
 
   const norm = s => String(s || '').trim().toLowerCase();
 
@@ -1085,8 +1085,19 @@
     const nm = norm(name), tee = teeByPlayer ? String(teeByPlayer.get ? teeByPlayer.get(nm) || '' : teeByPlayer[nm] || '').trim().toLowerCase() : '';
     // v1.67.2: the host can place a player in a flight by hand at Close & Calculate, stored as '@<flight id>' in place of a tee name. It wins over the tee and the name list.
     if (tee.charAt(0) === '@') { const hit = (flights || []).find(x => String(x.id).trim().toLowerCase() === tee.slice(1)); return hit ? hit.id : null; }
-    const f = (flights || []).find(x => (x.players || []).some(pn => norm(pn) === nm) || (tee && (x.tees || []).some(t => String(t).trim().toLowerCase() === tee)));
+    // v1.69.0: a player the host placed in a flight by name (hand-picked, or from an age the host typed in) wins over every tee-box match, in whichever flight the name sits.
+    const named = (flights || []).find(x => (x.players || []).some(pn => norm(pn) === nm));
+    if (named) return named.id;
+    const f = (flights || []).find(x => tee && (x.tees || []).some(t => String(t).trim().toLowerCase() === tee));
     return f ? f.id : null;
+  }
+  // A flight's `rule` says how its players are chosen: { type: 'tee' } (default: the tee boxes listed), { type: 'age', min?, max? } (ages the host types in
+  // at the roster; the age itself is never stored, only the flight it picked) or { type: 'pick' } (the host places each player). Placing a player always
+  // ends as a name in the flight's `players`, so the engine needs nothing else. This returns the flight an age falls in (null = none or more than one).
+  function flightForAge(flights, age) {
+    const a = Number(age); if (!Number.isFinite(a) || a <= 0) return null;
+    const hit = (flights || []).filter(f => f.rule && f.rule.type === 'age' && (f.rule.min == null || a >= Number(f.rule.min)) && (f.rule.max == null || a <= Number(f.rule.max)));
+    return hit.length === 1 ? hit[0].id : null;
   }
   // A team is in a flight only when every member is in the same one.
   function flightOfRow(flights, row, teeByPlayer) {
@@ -1934,11 +1945,12 @@
         const flightsOk = fl.length <= 4 && fl.every(x => x && typeof x === 'object' && /^[a-z0-9_-]{1,20}$/i.test(String(x.id || '')) && String(x.id).toLowerCase() !== 'overall' && String(x.name || '').trim().length > 0 && String(x.name).length <= 24
           && (x.tees == null || (Array.isArray(x.tees) && x.tees.length <= 10 && x.tees.every(t => typeof t === 'string' && t.trim().length > 0 && t.length <= 24)))
           && (x.players == null || (Array.isArray(x.players) && x.players.length <= 200 && x.players.every(t => typeof t === 'string' && t.trim().length > 0 && t.length <= 60)))
-          && ((x.tees && x.tees.length) || (x.players && x.players.length))) && new Set(ids).size === ids.length;
+          && (x.rule == null || (typeof x.rule === 'object' && ['tee', 'age', 'pick'].includes(x.rule.type) && (x.rule.type !== 'age' || ((x.rule.min != null || x.rule.max != null) && [x.rule.min, x.rule.max].every(n => n == null || (Number.isFinite(Number(n)) && Number(n) >= 1 && Number(n) <= 120))))))
+          && ((x.tees && x.tees.length) || (x.players && x.players.length) || (x.rule && (x.rule.type === 'age' || x.rule.type === 'pick')))) && new Set(ids).size === ids.length;
         const prizesOk = pr.length >= 1 && pr.length <= 24 && pr.every(x => x && typeof x === 'object' && (x.scope === 'overall' || ids.includes(String(x.scope || '').toLowerCase())) && Number.isInteger(Number(x.place)) && Number(x.place) >= 1 && Number(x.place) <= 5
           && ((Number.isFinite(Number(x.amount)) && Number(x.amount) > 0) || (Number.isFinite(Number(x.pct)) && Number(x.pct) > 0 && Number(x.pct) <= 100)));
         const dup = new Set(pr.map(x => x && x.scope + '#' + x.place)).size !== pr.length;
-        if (typeof v !== 'object' || Array.isArray(v) || !flightsOk) errors.push(f.label + ': each flight needs a name and at least one tee or player (up to 4 flights)');
+        if (typeof v !== 'object' || Array.isArray(v) || !flightsOk) errors.push(f.label + ': each flight needs a name and a way to place players: tee boxes, an age range, or hand-picked (up to 4 flights)');
         else if (!prizesOk) errors.push(f.label + ': each prize needs a place (1-5), who it is for, and a dollar amount or a percent');
         else if (dup) errors.push(f.label + ': a place can only be paid once in each flight');
       } else if (f.type === 'tieorder') {
@@ -1967,7 +1979,7 @@
       else if (f.type === 'holes') out[f.key] = v.slice().sort((a, b) => a - b);
       else if (f.type === 'pars') out[f.key] = v.map(Number);
       else if (f.type === 'shares') out[f.key] = v.map(Number);
-      else if (f.type === 'podium') out[f.key] = { flights: (v.flights || []).map(x => ({ id: String(x.id).trim().toLowerCase(), name: String(x.name).trim().slice(0, 24), ...(x.tees && x.tees.length ? { tees: x.tees.map(t => String(t).trim()) } : {}), ...(x.players && x.players.length ? { players: x.players.map(t => String(t).trim()) } : {}) })),
+      else if (f.type === 'podium') out[f.key] = { flights: (v.flights || []).map(x => ({ id: String(x.id).trim().toLowerCase(), name: String(x.name).trim().slice(0, 24), ...(x.tees && x.tees.length ? { tees: x.tees.map(t => String(t).trim()) } : {}), ...(x.players && x.players.length ? { players: x.players.map(t => String(t).trim()) } : {}), ...(x.rule && ['age', 'pick'].includes(x.rule.type) ? { rule: x.rule.type === 'age' ? { type: 'age', ...(x.rule.min != null ? { min: Number(x.rule.min) } : {}), ...(x.rule.max != null ? { max: Number(x.rule.max) } : {}) } : { type: 'pick' } } : {}) })),
         prizes: (v.prizes || []).map(x => ({ scope: x.scope === 'overall' ? 'overall' : String(x.scope).trim().toLowerCase(), place: Number(x.place), ...(Number(x.amount) > 0 ? { amount: Math.round(Number(x.amount) * 100) / 100 } : { pct: Number(x.pct) }) })) };
       else if (f.type === 'tieorder') { const m = {}; Object.keys(v).forEach(k => { const a = v[k].map(n => String(n).trim()).filter(Boolean); if (a.length) m[String(k).trim().toLowerCase()] = a; }); if (Object.keys(m).length) out[f.key] = m; }
       else if (f.type === 'parsmap') { const m = {}; Object.keys(v).forEach(k => { m[String(k).trim()] = v[k].map(Number); }); if (Object.keys(m).length) out[f.key] = m; }
@@ -3999,7 +4011,7 @@
   const BFGroups = { GROUP_DEFAULTS, unitsFromRoster: groupsUnitsFromRoster, autoStartHoles: groupsAutoStartHoles, schedule: groupsSchedule, suggest: groupsSuggest, validate: groupsValidate, reconcile: groupsReconcile, of: groupsOf, startText: groupsStartText };
 
   return {
-    ENGINE_VERSION, BFGroups, BFLiveEdit,
+    ENGINE_VERSION, BFGroups, BFLiveEdit, flightOfPlayer, flightForAge,
     BASE_GAMES, ADDONS,
     getGame, listGames, recommendPairs, GAME_GROUPS, gamesInUiOrder, gamesUiMeta, gamesInfo, gamesSealLabels, defaultConfig, validateFields, cleanFields, validateGameConfig, cleanGameConfig, gameSchemas, potFit,
     skinsWon, betterBallHoles, scrambleTeamStrokes, scrambleSize, scramblePodiumTotal, scrambleSplits, scramblePcts, scrambleCombinedPct, stablefordHolePoints,
