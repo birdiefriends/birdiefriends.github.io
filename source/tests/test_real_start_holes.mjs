@@ -23,6 +23,25 @@ ok(real.turkeys.count === 2, 'six birdies in a row pay two Turkeys, got ' + real
   const r3 = sh => E.computeGatheringGamesPayout(JSON.parse(JSON.stringify(row)), c3, {}, [], sh ? { startHoles: sh } : undefined);
   ok(r3({ 'jordan k': 1 }).turkeys.count === 0 && r3({ 'jordan k': 10 }).turkeys.count === 1, 'a wrapping run is a Turkey only when the real start hole (10) is known'); }
 
+// Jordan Knappenberger's real card (Black Friday 1Man, started on #17). Birdie-or-better on 1,4,7,11,14,15,16,17,18. In play order from #17 the
+// round reads 17,18,1 ... 14,15,16: two separate Turkeys. Counting 1..18 linearly sees 14-18 as ONE run of five (one Turkey) and misses the wrap.
+{ const sc = [3, 4, 3, 3, 5, 5, 4, 3, 4, 3, 4, 4, 5, 3, 2, 3, 3, 2], bi = new Set([1, 4, 7, 11, 14, 15, 16, 17, 18]);
+  const jp = sc.map((v, i) => (bi.has(i + 1) ? v + 1 : v));
+  const jc = [card('Jordan K', i => sc[i]), ...['Ann', 'Bob', 'Cy'].map(n => card(n, i => jp[i]))];
+  const rowJ = { games: ['skins', 'turkeys'], dollar_per_player: 20, game_configs: { turkeys: { as_skin: true, dollar_per_player: 0, streak: 3, pars: jp } } };
+  const rj = sh => E.computeGatheringGamesPayout(JSON.parse(JSON.stringify(rowJ)), jc, {}, [], sh ? { startHoles: { 'jordan k': sh } } : undefined);
+  const real17 = rj(17), lin = rj(1);
+  const runs = r => r.turkeys.turkeys.filter(t => t.player === 'Jordan K').map(t => t.holes.join('-'));
+  ok(real17.turkeys.count === 2 && runs(real17).join(' | ') === '17-18-1 | 14-15-16', 'started on 17: two Turkeys, 17-18-1 and 14-15-16 (' + runs(real17).join(' | ') + ')');
+  ok(lin.turkeys.count === 1, 'counted linearly from #1 it is only ONE Turkey (14-18 is one run, the wrap is missed): ' + runs(lin).join(' | '));
+  // the end of the round does not join the start: 16 is his LAST hole and 17 his first, so a run cannot span them
+  ok(!runs(real17).some(r => r.split('-').length > 3), 'a run never spans the end of the round into the first hole');
+  // started on 14 instead: 14,15,16,17,18,1 is one unbroken run of six = two Turkeys (14-15-16, 17-18-1)
+  ok(rj(14).turkeys.count === 2, 'started on 14 the same birdies are one run of six: two Turkeys, got ' + rj(14).turkeys.count);
+  // started on 15: 15,16,17,18,1 is a run of five (one Turkey), and 14 is the LAST hole, alone
+  ok(rj(15).turkeys.count === 1, 'started on 15: a run of five (one Turkey) and 14 alone, got ' + rj(15).turkeys.count);
+}
+
 // MiserBall list: ordered by holes played. Ann started on 10 and lost on 17 (8th hole); Bob started on 1 and lost on 12 (12th hole): Bob lasted longer.
 const bb = [{ player_name: 'Ann', kept: false, lost_hole: 17, lost_stroke: 1 }, { player_name: 'Bob', kept: false, lost_hole: 12, lost_stroke: 1 }, { player_name: 'Cy', kept: false, lost_hole: 5, lost_stroke: 1 }, { player_name: 'Jordan K', kept: false, lost_hole: 9, lost_stroke: 1 }];
 const rb = E.computeGatheringGamesPayout(JSON.parse(JSON.stringify(row)), cards, {}, bb, { startHoles: { ann: 10, bob: 1, cy: 1, 'jordan k': 10 } });
