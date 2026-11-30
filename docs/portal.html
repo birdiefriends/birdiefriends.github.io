@@ -3586,6 +3586,7 @@ body {
           <label style="font-size:0.72rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--text-hint);font-family:'DM Mono',monospace;display:block;margin-bottom:3px">Cell Phone *</label>
           <input id="join-cell" type="tel" placeholder="(555) 867-5309" style="width:100%;padding:10px 12px;border:1.5px solid var(--border-med);border-radius:var(--radius-sm);font-family:'Instrument Sans',sans-serif;font-size:0.9rem;outline:none" onfocus="this.style.borderColor='var(--green)'" onblur="this.style.borderColor='var(--border-med)'">
         </div>
+        <div id="join-dup-box" style="display:none"></div>
         <div style="display:flex;gap:8px">
           <button id="join-submit-btn" class="btn btn-submit" style="flex:1" onclick="submitJoinBF()">Join BirdieFriends</button>
           <button class="btn btn-ghost" style="flex:0 0 auto" onclick="hideJoinForm()">Back</button>
@@ -9031,8 +9032,46 @@ function showJoinForm() {
   document.getElementById('join-first').focus();
 }
 function hideJoinForm() {
+  _joinNotThem = false; const db = document.getElementById('join-dup-box'); if (db) db.style.display = 'none';
   document.getElementById('join-bf-form').style.display = 'none';
   document.getElementById('player-picker-grid').style.display = 'grid';
+}
+// The roster as Jotform has it right now (someone else may have added a player minutes ago); falls back to what this phone loaded.
+async function bfFreshMembers() {
+  try { const fresh = parseMemberSubmissions(await jfGet(MEMBER_FORM_ID, 500)); if (fresh.length) { memberData = fresh; } } catch (e) { /* offline: use what we have */ }
+  return memberData;
+}
+let _joinNotThem = false;
+function joinShowDups(cands) {
+  const box = document.getElementById('join-dup-box'); if (!box) return;
+  const esc = v => escapeHtmlAttr(String(v));
+  const hard = cands.find(c => c.kind === 'name');
+  const cellHit = cands.find(c => c.kind === 'cell');
+  const head = hard ? `You're already a member as <b>${esc(hard.member.display)}</b>.`
+    : cellHit ? `That cell number already belongs to <b>${esc(cellHit.member.display)}</b>.`
+    : `We may already have you. Is one of these you?`;
+  const shown = cands.slice(0, 3);
+  box.innerHTML = `<div style="background:rgba(184,134,11,0.10);border:1.5px solid rgba(184,134,11,0.45);border-radius:10px;padding:12px;margin-bottom:10px">
+    <div style="font-size:0.88rem;line-height:1.45;margin-bottom:8px">${head}${shown.some(c => c.member.active === 'InActive') ? ' <span style="color:var(--text-muted);font-size:0.78rem">(Inactive members are hidden from the list, but your profile is still here.)</span>' : ''}</div>
+    ${shown.map(c => `<button type="button" class="btn btn-submit" style="width:100%;margin-bottom:6px;text-align:left" onclick="joinUseExisting('${esc(c.member.display).replace(/'/g, "\\'")}')">That's me: ${esc(c.member.display)}<span style="font-weight:400;font-size:0.74rem;opacity:0.8"> · ${esc(c.why)}</span></button>`).join('')}
+    ${hard ? `<div style="font-size:0.74rem;color:var(--text-muted);line-height:1.4">Someone else with exactly the same name? Add a middle initial to the last name.</div>` : `<button type="button" class="btn btn-ghost" style="width:100%" onclick="joinNotThem()">No, I'm someone different</button>`}
+  </div>`;
+  box.style.display = 'block';
+}
+function joinNotThem() { _joinNotThem = true; document.getElementById('join-dup-box').style.display = 'none'; submitJoinBF(); }
+async function joinUseExisting(display) {
+  document.getElementById('join-dup-box').style.display = 'none';
+  await activateMemberByName(display);   // an inactive member who uses the app is active again
+  selectPlayer(display);
+  hideJoinForm();
+  ['join-first','join-last','join-cell'].forEach(id => { const e = document.getElementById(id); if (e) e.value = ''; });
+  showToast(`Welcome back, ${display.split(' ')[0]}! 👋`);
+  if (_pendingGuestEvtId) {
+    const eid = _pendingGuestEvtId, enm = _pendingGuestEvtName, ech = _pendingGuestChoice || 'Yes';
+    _pendingGuestEvtId = _pendingGuestEvtName = _pendingGuestChoice = null;
+    document.getElementById('join-bf-reason').style.display = 'none';
+    setTimeout(() => submitRegistration(eid, enm, document.createElement('button'), ech), 700);
+  }
 }
 async function submitJoinBF() {
   const first = document.getElementById('join-first').value.trim();
@@ -9041,6 +9080,15 @@ async function submitJoinBF() {
   const btn   = document.getElementById('join-submit-btn');
   if (!first || !last) { showToast('First and last name required', true); return; }
   if (!cell)           { showToast('Cell number required', true); return; }
+  // Already a member? Check the live roster (inactive members included) BEFORE creating anything.
+  if (!_joinNotThem) {
+    btn.classList.add('btn-loading'); btn.textContent = 'Checking…';
+    const roster = await bfFreshMembers();
+    btn.classList.remove('btn-loading'); btn.textContent = 'Join BirdieFriends';
+    const cands = bfDupCandidates(roster, first, last, cell);
+    if (cands.length) { joinShowDups(cands); return; }
+  }
+  _joinNotThem = false;
   btn.classList.add('btn-loading');
   btn.textContent = 'Joining…';
   // Build today's date in MM-DD-YYYY for Member Date field
@@ -12819,6 +12867,33 @@ function bfFindMemberMatch(members, first, last, cellDigits) {
   }
   return { kind: null, member: null };
 }
+// Everyone already in the roster who this new name/cell could be. strong = same cell or same name (never create); similar = probably the same person
+// (Mike/Michael, a nickname, a typo, first and last swapped) so we ASK. Inactive members count: they are still members.
+const BF_NICKS = [['mike','michael','mick'],['bill','william','will','billy','willy'],['bob','robert','rob','bobby'],['jim','james','jimmy','jamie'],['tom','thomas','tommy'],['tim','timothy'],['dave','david'],['dan','daniel','danny'],['steve','steven','stephen'],['chris','christopher'],['matt','matthew'],['joe','joseph','joey'],['tony','anthony'],['andy','andrew','drew'],['rick','richard','rich','dick','ricky'],['ron','ronald','ronnie'],['don','donald'],['ken','kenneth','kenny'],['larry','lawrence'],['jeff','jeffrey'],['greg','gregory'],['jon','jonathan','john','johnny','jack'],['ed','edward','eddie','ted'],['al','albert','alan','allen'],['pete','peter'],['phil','philip','phillip'],['charlie','charles','chuck'],['kate','katie','katherine','kathy','kathryn'],['jen','jenny','jennifer'],['liz','beth','elizabeth'],['sue','susan'],['pat','patrick','patricia'],['sam','samuel','sammy'],['nick','nicholas'],['ben','benjamin'],['alex','alexander'],['jerry','gerald','jerome'],['jake','jacob'],['zach','zachary','zack'],['josh','joshua'],['ray','raymond'],['fred','frederick','freddie'],['gary','garry'],['jay','jason']];
+function bfDupCandidates(members, first, last, cellRaw) {
+  const letters = v => String(v || '').toLowerCase().replace(/[^a-z]/g, '');
+  const digits = v => String(v || '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+  const f = letters(first), l = letters(last), c = digits(cellRaw);
+  const nickSet = n => { const g = BF_NICKS.find(a => a.includes(n)); return g || [n]; };
+  const dist = (a, b) => { const m = a.length, n = b.length; if (Math.abs(m - n) > 3) return 9; let prev = Array.from({ length: n + 1 }, (_, j) => j); for (let i = 1; i <= m; i++) { const cur = [i]; for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = cur; } return prev[n]; };
+  const out = [];
+  (members || []).forEach(m => {
+    if (!m || !m.display || /^open spot \d+$/i.test(m.display)) return;
+    const mf = letters(m.firstName), ml = letters(m.lastName), mn = letters(m.nickName);
+    let kind = null, why = '';
+    if (c.length >= 10 && digits(m.cell) === c) { kind = 'cell'; why = 'same cell number'; }
+    else if (f && l && mf === f && ml === l) { kind = 'name'; why = 'same name'; }
+    else if (l && f) {
+      const lastClose = ml === l || (l.length >= 6 && dist(ml, l) <= (l.length >= 9 ? 2 : 1));   // typo allowance grows with the name: Leeds is not Lee
+      const firstSame = mf === f || nickSet(mf).includes(f) || (mn && (mn === f || nickSet(mn).includes(f))) || (f.length >= 2 && mf.length >= 3 && (mf.startsWith(f) || f.startsWith(mf))) || (f.length === 1 && mf[0] === f) || (mf.length === 1 && f[0] === mf) || dist(mf, f) <= 1;
+      if (lastClose && firstSame) { kind = 'similar'; why = ml === l ? 'same last name, first name looks alike' : 'name spelled a little differently'; }
+      else if (mf === l && ml === f) { kind = 'similar'; why = 'first and last name swapped'; }
+    }
+    if (kind) out.push({ kind, why, member: m });
+  });
+  const rank = { cell: 0, name: 1, similar: 2 };
+  return out.sort((a, b) => rank[a.kind] - rank[b.kind]);
+}
 // v4.15.0 — "Fill a seat": members who can be added to this game (not already Yes/Sub in it), filtered by a search string.
 function bfAddPickList(members, regs, gatheringId, query) {
   const inGame = new Set((regs || []).filter(r => r.gatheringId === gatheringId && (r.status === 'Yes' || r.status === 'Sub'))
@@ -12893,6 +12968,8 @@ function bfAddPlayerPlan(members, first, last, cellRaw, confirmedMember, sharedC
   // once the user says "different person" (sharedCellOk) only the NAME can still block the add.
   const m = bfFindMemberMatch(members, f, l, sharedCellOk ? '' : c.digits);
   if (m.kind) return { action: 'confirm', kind: m.kind, member: m.member };
+  const near = bfDupCandidates(members, f, l, '').find(x => x.kind === 'similar');
+  if (near && !sharedCellOk) return { action: 'confirm', kind: 'similar', member: near.member };
   return { action: 'create', first: f, last: l, cell: c.display, display: f + ' ' + l };
 }
 let _sheetCallback = null; // fn(playerName) called on selection
@@ -13087,11 +13164,12 @@ function submitAddPlayer(confirmedMember) {
     const who = escapeHtmlAttr(plan.member.display || plan.member.fullName);
     const q = plan.kind === 'cell'
       ? `That number is <b>${who}</b>'s. Is this them?`
+      : plan.kind === 'similar' ? `We have a member named <b>${who}</b>. Is that the same person?`
       : `We already have a member named <b>${who}</b>. Is this them?`;
     ov.innerHTML = `<div style="background:#0b3d2e;width:100%;max-width:480px;border-radius:18px 18px 0 0;padding:18px 16px 24px;box-sizing:border-box" onclick="event.stopPropagation()">
       <div style="color:#fff;font-size:1rem;margin-bottom:14px">${q}</div>
       <div style="display:flex;gap:10px">
-        <button class="btn" style="flex:1;background:rgba(255,255,255,0.12);color:#fff" onclick="apNotThem()">${plan.kind === 'cell' ? 'No, someone else' : 'No'}</button>
+        <button class="btn" style="flex:1;background:rgba(255,255,255,0.12);color:#fff" onclick="apNotThem()">${plan.kind === 'cell' || plan.kind === 'similar' ? 'No, someone else' : 'No'}</button>
         <button class="btn" style="flex:2" onclick="submitAddPlayer(_addP.pending)">Yes, add ${who}</button>
       </div></div>`;
     return;
@@ -13137,7 +13215,7 @@ function apCellTbd() {
 function apNotThem() {
   const v = (_addP && _addP.vals) || {};
   // Shared number (family / household): a different person may use it — carry on, the name still has to be unique.
-  if (_addP && _addP.pending && _addP.pendingKind === 'cell') { _addP.sharedCell = true; _addP.pending = null; submitAddPlayer(); return; }
+  if (_addP && _addP.pending && (_addP.pendingKind === 'cell' || _addP.pendingKind === 'similar')) { _addP.sharedCell = true; _addP.pending = null; submitAddPlayer(); return; }
   renderAddPlayerForm('That cell or name already belongs to a member. Check the spelling — if it\'s a different person with the same name, add a middle initial to the last name.', v);
 }
 async function runAddPlayer(plan) {
@@ -21803,10 +21881,13 @@ async function submitCrewPickerNewMember() {
   if (!cell)           { showToast('Cell number required for de-dup check', true); return; }
   const normCell = normalizeCell(cell);
   // Cell-based de-dup against all existing members (Active, InActive, Pending)
-  const dup = memberData.find(m => normalizeCell(m.cell) === normCell && normCell.length >= 10);
+  await bfFreshMembers();
+  const dupC = bfDupCandidates(memberData, first, last, cell);
+  let dup = dupC.length ? dupC[0].member : null;
+  if (dup && dupC[0].kind === 'similar' && !confirm(`Is "${first} ${last}" the same person as existing member "${dup.display}" (${dupC[0].why})?\n\nOK = use ${dup.display}\nCancel = they're someone different`)) dup = null;
   if (dup) {
     warn.style.display = 'block';
-    warn.textContent = `⚠️ "${dup.display}" is already a member with that number. Select them from the list instead.`;
+    warn.textContent = `⚠️ "${dup.display}" is already a member (${dupC[0].why}). Select them from the list instead.`;
     // Auto-select them and scroll to their name
     _hostCrewPicked.add(dup.display);
     hideCrewPickerNewMember();

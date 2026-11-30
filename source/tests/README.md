@@ -32,6 +32,7 @@ Chromium binary if it isn't at `/opt/pw-browsers/chromium`, or it's reported as 
 | `test_tiebreak_worker.mjs` | Worker POST /bfe/gathering-games/:id/tiebreak: host only, merges per scope, clears, refuses closed rounds |
 | `test_team_of_one.mjs` | 1-man scramble: teams follow the current Yes players (dropouts off, new players on, empty list works), as-played wins |
 | `test_flights_model.mjs` | Flights as rule + roster: tee box, AGE (ages typed by the host, never stored) or hand-picked; a player placed by name beats a tee match; the 1Man "Combo+" mismatch and its repair; Assign flights saves by name |
+| `test_member_dedup.mjs` | No second profile: Join, the host's new-member box and add-player check the roster (inactive included) for same cell, same name, nickname, Mike/Michael, typos, swapped names; "That's me" signs in instead of creating |
 | `test_real_start_holes.mjs` | A shotgun that started off-plan (frost delay): real start holes reach the Turkey run (wraps 18 to 1, 6 in a row = 2 Turkeys) and the MiserBall list orders by holes played; Close, Live panel and Worker wiring |
 | `test_podium_form.mjs` | The Games prize editor: flights by tee, places, $ or % of pot, pot check, removing a flight |
 | `test_rail_cancel.mjs` | Dev-93: At-the-course rail off switch sticks past tee time; cancelled events never launch the rail or the Live Panel (test rounds excepted) |

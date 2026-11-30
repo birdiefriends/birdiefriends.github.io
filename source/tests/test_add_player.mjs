@@ -6,7 +6,7 @@ import { extractFn } from './extract.mjs';
 const src = fs.readFileSync(new URL('../portal.html', import.meta.url), 'utf8');
 let pass = 0, fail = 0; const ok = (c, m) => { c ? pass++ : fail++; if (!c) console.log('FAIL', m); };
 const { bfCleanCell, bfFindMemberMatch, bfAddPlayerPlan } = new Function(
-  ['bfCleanCell', 'bfFindMemberMatch', 'bfTidyName', 'bfAddPlayerPlan'].map(n => extractFn(src, n)).join('\n') +
+  ['bfCleanCell', 'bfFindMemberMatch', 'bfTidyName', 'bfDupCandidates', 'bfAddPlayerPlan'].map(n => extractFn(src, n)).join('\n') + 'const BF_NICKS = ' + JSON.stringify(JSON.parse(src.match(/const BF_NICKS = (\[\[.*?\]\]);/s)[1].replace(/'/g, '"'))) + ';' +
   '; return { bfCleanCell, bfFindMemberMatch, bfAddPlayerPlan };')();
 
 // ── cell validation ──
