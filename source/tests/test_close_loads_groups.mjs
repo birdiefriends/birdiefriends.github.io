@@ -17,5 +17,5 @@ const failing = { _groupSets: {}, GATHERINGS_API: 'x', console: { warn() {} }, g
 vm.createContext(failing); vm.runInContext(extractFn(src, 'ensureGroupSet') + '\nthis.e = ensureGroupSet;', failing);
 let threw = false; try { await failing.e(104); } catch (e) { threw = true; } ok(!threw, 'a failed lookup never blocks the Close sheet');
 const close = extractFn(src, 'openGatheringCloseSheet');
-ok(close.indexOf('await ensureGroupSet(gatheringId)') > -1 && close.indexOf('await ensureGroupSet(gatheringId)') < close.indexOf('computeGatheringGamesPayout('), 'Close sheet loads the Groups before it computes the payout');
+ok(close.indexOf('await ensureGroupSet(gatheringId, true)') > -1 && close.indexOf('await ensureGroupSet(gatheringId, true)') < close.indexOf('computeGatheringGamesPayout('), 'Close sheet loads the Groups before it computes the payout');
 console.log(`close_loads_groups: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
