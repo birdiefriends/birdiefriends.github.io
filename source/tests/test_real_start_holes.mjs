@@ -56,4 +56,5 @@ ok(src.includes('real) Object.keys(real).forEach') && src.includes('await loadSe
 ok(src.includes('async function gcSetStart(gatheringId, gi)') && src.includes('Where each group started') && src.includes('${startFixHtml}'), 'the Close sheet shows where each group started and lets the host correct one');
 ok(src.includes('p.played != null ? p.played : p.hole') && src.includes('t.played != null ? t.played : t.hole'), 'MiserBall lists order by holes played');
 ok(wk.includes("url.pathname === '/bfe/start-holes'") && wk.includes('CREATE TABLE IF NOT EXISTS bfe_start_holes'), 'Worker route exists and creates its own table');
+ok(src.includes('(${bbOrd(p.played)} hole played)') && src.includes('(${bbOrd(t.played)} hole played)'), 'MiserBall rows show the place in the round: Lost it on #7 (9th hole played)');
 console.log(`real_start_holes: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

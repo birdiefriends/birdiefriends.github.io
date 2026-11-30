@@ -19227,6 +19227,7 @@ function fbResOpen(btn) {
 function fbResStep(j) { const a = fbResOpen._all; if (a && a[j]) fbResOpen(a[j]); }
 function fbResClose() { const ov = document.getElementById('fbres-sheet'); if (ov) ov.remove(); }
 function renderGatheringPayoutHtml(s, fbCfg, closeGid) {
+  const bbOrd = n => { n = Number(n) || 0; const v = n % 100; return n + (v >= 11 && v <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' })[n % 10] || 'th'); };   // 9 -> 9th, 12 -> 12th, 21 -> 21st
   if (!s) return '';
   const esc = v => escapeHtml(String(v ?? ''));
   const money = v => '$' + (Number(v) || 0).toFixed(Number.isInteger(Number(v)) ? 0 : 2);
@@ -19436,7 +19437,7 @@ function renderGatheringPayoutHtml(s, fbCfg, closeGid) {
       const trank = t => t.won ? 0 : t.status === 'kept' ? 1 : t.status === 'lost' ? 2 : 3;
       const tscore = t => (Number(t.played != null ? t.played : t.hole) || 0) * 100 + (Number(t.stroke) || 0);
       h += `<div style="margin-top:6px">${(b.teams || []).slice().sort((x, y) => trank(x) - trank(y) || tscore(y) - tscore(x) || x.team.localeCompare(y.team)).map(t => {
-        const what = t.status === 'kept' ? 'Kept both' : t.status === 'lost' ? `Out on #${esc(t.hole)}${t.stroke ? `, stroke ${esc(t.stroke)}` : ''}${t.by && t.members.length > 1 ? ` (${esc(t.by)} lost it)` : ''}` : 'No answer';
+        const what = t.status === 'kept' ? 'Kept both' : t.status === 'lost' ? `Out on #${esc(t.hole)}${t.played ? ` (${bbOrd(t.played)} hole played)` : ''}${t.stroke ? `, stroke ${esc(t.stroke)}` : ''}${t.by && t.members.length > 1 ? ` (${esc(t.by)} lost it)` : ''}` : 'No answer';
         const col = t.status === 'none' ? 'var(--danger, #c0392b)' : 'var(--text-muted)';
         return `<div style="padding:4px 0;border-bottom:1px solid rgba(0,0,0,0.06)">${line(`<b>${esc(t.team)}</b> <span style="color:${col}">${what}</span>`, t.won ? `🐉 ${money(b.per_winner)}` : '')}</div>`;
       }).join('')}</div>`;
@@ -19450,7 +19451,7 @@ function renderGatheringPayoutHtml(s, fbCfg, closeGid) {
       const rows = b.players.slice().sort((x, y) => rank(x) - rank(y) || lostAt(y) - lostAt(x) || x.player.localeCompare(y.player));
       h += `<div style="margin-top:6px">${rows.map(p => {
         const what = p.status === 'kept' ? 'Kept it'
-          : p.status === 'lost' ? `Lost it${p.hole ? ` on #${esc(p.hole)}${p.stroke ? `, stroke ${esc(p.stroke)}` : ''}` : ''}`
+          : p.status === 'lost' ? `Lost it${p.hole ? ` on #${esc(p.hole)}${p.played ? ` (${bbOrd(p.played)} hole played)` : ''}${p.stroke ? `, stroke ${esc(p.stroke)}` : ''}` : ''}`
           : 'No answer';
         const col = p.status === 'none' ? 'var(--danger, #c0392b)' : 'var(--text-muted)';
         return `<div style="padding:4px 0;border-bottom:1px solid rgba(0,0,0,0.06)">${line(`<b>${esc(p.player)}</b> <span style="color:${col}">${what}</span>`, p.won ? `🐉 ${money(b.per_winner)}` : '')}</div>`;
