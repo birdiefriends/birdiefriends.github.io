@@ -9,7 +9,7 @@ import { fileURLToPath } from 'url';
 const HERE = (p) => fileURLToPath(new URL(p, import.meta.url));
 const src = fs.readFileSync(HERE('../portal.html'), 'utf8');
 let pass = 0, fail = 0; const ok = (c, m) => { c ? pass++ : fail++; if (!c) console.log('FAIL', m); };
-const fns = ['gameInfoBtnHtml','gameInfoPanelHtml','escapeHtml','evtPhotoKey','computeGatheringGamesPayout','latestScorecardPerPlayer','gatheringAsPlayed','gcActiveCards','ensureGroupSet','gatheringTeesByPlayer','gatheringStartHoles','gatheringTeesByPlayer','gcRemoveNoShowPick','scorecardMissingHoles','renderGatheringPayoutHtml','gpTabStyle','gpBtnStyle',
+const fns = ['gameInfoBtnHtml','gameInfoPanelHtml','escapeHtml','evtPhotoKey','computeGatheringGamesPayout','latestScorecardPerPlayer','gatheringAsPlayed','gcActiveCards','ensureGroupSet','gatheringTeesByPlayer','gcFlightAssignFor','gcFlightAssignAll','gcFlightAssignSave','gcClearFlightAssign','gatheringStartHoles','gatheringTeesByPlayer','gcRemoveNoShowPick','scorecardMissingHoles','renderGatheringPayoutHtml','gpTabStyle','gpBtnStyle',
   'openGatheringCloseSheet','gatheringRowWithLiveTeams','gcReconcile','confirmGatheringClose','openModal','closeModal',
   'isOpenSpotName','loadHostSpots','hostSpotsHtml','hostAddOpenSpot','refreshAfterSpotChange','openFillSpotSheet','renderFillSpotSheet',
   'fillSpotListHtml','filterFillSpotList','pickFillSpotMember','confirmFillSpot','gamesScoreKeyForGid','eventNameFromRef','hostAutoOpenSpots','hostLeftoverSeats','hostUnheldSeats','hostBumpHold','hostSetLeftAnnounce','renderHostLeftover','updateHostSpotsPreview','updateHostPlayersRow','hostCapacitySubText','hostTeamsCount','setHostTeams','hostSwitchHtml','hostSwitchSet','hostRowHtml','hostSetRowValue','bumpHostCapacity','setHostWantGames','pickHostOption','setHostHoles','closeHostSheet','openHostSheet'];
@@ -27,7 +27,7 @@ function setup({ spots = [{ gathering_id: 69, player_id: 'Open Spot 1' }], fillO
     gatheringRegData: [['Brian Hager','Yes'],['Mike Scanlan','Yes'],['Scott Justus','Sub'],['Open Spot 1','Yes'],['Declined Dan','No']].map(([p, s]) => ({ gatheringId: 69, player: p, status: s })),
     memberData: [{ display: 'Brian Hager' }, { display: 'Mike Scanlan' }, { display: 'Scott Justus' }, { display: 'Jim Bingham' }, { display: 'Declined Dan' },
       { display: 'Old Timer', active: 'InActive' }, { display: 'Open Spot 9' }, { display: 'Amy Adams' }],
-    _ctpData: {}, _gcCtpKey: new Map(), showToast: (m, e) => toasts.push([m, !!e]),
+    _ctpData: {}, _gcCtpKey: new Map(), _gcFlightAssign: null, localStorage: { getItem: () => null, setItem: () => {} }, showToast: (m, e) => toasts.push([m, !!e]),
     loadCtpData: async () => {}, loadHistoryGameResults: (k) => calls.push(['history', k]),
     refreshGatherings: async () => calls.push(['refreshGatherings']),
     renderHostPanelList: () => calls.push(['renderHostPanelList']), renderHostArchiveList: () => calls.push(['renderHostArchiveList']),
